@@ -1,0 +1,104 @@
+"""Password hashing, session cookies, role checks and login throttling."""
+
+import time
+from collections import defaultdict, deque
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from typing import Annotated
+
+import jwt
+from argon2 import PasswordHasher
+from argon2.exceptions import VerificationError
+from fastapi import Cookie, Depends, HTTPException, Response
+from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app.db import get_db
+from app.models import Role, User
+
+COOKIE = "nexus_session"
+_hasher = PasswordHasher()
+# Verified when the email is unknown, so response time does not reveal which accounts exist.
+_DUMMY_HASH = _hasher.hash("no-such-user")
+_RANK = {role: rank for rank, role in enumerate(Role)}
+
+
+def hash_password(password: str) -> str:
+    return _hasher.hash(password)
+
+
+def verify_password(password: str, password_hash: str | None) -> bool:
+    try:
+        _hasher.verify(password_hash or _DUMMY_HASH, password)
+    except VerificationError:
+        return False
+    return password_hash is not None
+
+
+def start_session(response: Response, user: User) -> None:
+    settings = get_settings()
+    lifetime = timedelta(hours=settings.session_hours)
+    token = jwt.encode(
+        {"sub": str(user.id), "exp": datetime.now(UTC) + lifetime},
+        settings.jwt_secret.get_secret_value(),
+        algorithm="HS256",
+    )
+    response.set_cookie(
+        COOKIE,
+        token,
+        max_age=int(lifetime.total_seconds()),
+        httponly=True,
+        samesite="lax",
+        secure=settings.env == "production",
+    )
+
+
+def current_user(
+    db: Annotated[Session, Depends(get_db)],
+    token: Annotated[str | None, Cookie(alias=COOKIE)] = None,
+) -> User:
+    unauthenticated = HTTPException(401, "Sign in to continue.")
+    if token is None:
+        raise unauthenticated
+    try:
+        claims = jwt.decode(
+            token,
+            get_settings().jwt_secret.get_secret_value(),
+            algorithms=["HS256"],
+            options={"require": ["exp", "sub"]},
+        )
+    except jwt.InvalidTokenError:
+        raise unauthenticated from None
+    # Loaded on every request so a role change or deactivation applies immediately.
+    user = db.get(User, int(claims["sub"]))
+    if user is None or not user.is_active:
+        raise unauthenticated
+    return user
+
+
+CurrentUser = Annotated[User, Depends(current_user)]
+
+
+def require(minimum: Role) -> Callable[[User], User]:
+    def check(user: CurrentUser) -> User:
+        if _RANK[Role(user.role)] < _RANK[minimum]:
+            raise HTTPException(403, f"This action needs the {minimum} role or higher.")
+        return user
+
+    return check
+
+
+# shortcut: per-process memory, move to Redis when the API runs more than one worker.
+_attempts: defaultdict[str, deque[float]] = defaultdict(deque)
+
+
+def throttle_login(email: str, limit: int = 10, window_seconds: int = 300) -> None:
+    now = time.monotonic()
+    for key in [k for k, seen in _attempts.items() if seen and now - seen[-1] > window_seconds]:
+        del _attempts[key]
+    seen = _attempts[email]
+    while seen and now - seen[0] > window_seconds:
+        seen.popleft()
+    if len(seen) >= limit:
+        raise HTTPException(429, "Too many sign-in attempts. Try again in a few minutes.")
+    seen.append(now)
