@@ -1,8 +1,8 @@
 # NEXUS AI
 
-Business intelligence that shows its work. NEXUS AI computes company performance from stored records and lets you open any headline number to see its formula, inputs and source tables. Its assistant and nine agents work from the same calculations and from your documents, and cite both. Agents can only propose actions; a person approves each one. Predictions and workflow automation come in later phases.
+Business intelligence that shows its work. NEXUS AI computes company performance from stored records and lets you open any headline number to see its formula, inputs and source tables. Its assistant and nine agents work from the same calculations and from your documents, and cite both. Agents can only propose actions; a person approves each one. Predictive models and a scenario simulator show how they were tested and what they assume. Workflow automation comes in the next phase.
 
-**Status: phase 3 of 6.** The dashboard, assistant, knowledge base, agents, approvals and market research work. Unbuilt modules say so on screen. **The live AI mode has only been tested against simulated provider replies so far**, not against a real model. [PROJECT_STATUS.md](PROJECT_STATUS.md) has the exact state.
+**Status: phase 4 of 6.** Everything except Workflow Studio, Integrations and AI Observatory works. Unbuilt modules say so on screen. **The live AI mode has only been tested against simulated provider replies so far**, not against a real model. [PROJECT_STATUS.md](PROJECT_STATUS.md) has the exact state.
 
 ![Command Center](docs/command-center.png)
 
@@ -11,17 +11,24 @@ Business intelligence that shows its work. NEXUS AI computes company performance
 - **Command Center:** revenue, profit, acquisition cost, customer value, conversion and retention, with date filters and comparisons kept in the URL.
 - **Metric inspector:** every headline figure opens to its formula, inputs, counting rules and source tables.
 - **Question bar:** answers metric questions such as "Profit last quarter". It matches known metrics and periods, and declines anything it can't parse in full.
-- **Forecast:** three models compete in a rolling backtest. The most accurate one is used, even when it is a plain baseline, and all scores are shown.
+- **Forecast:** five models, one of them learned from the data, compete in a rolling backtest. The most accurate one is used, even when it is a plain baseline, and all scores are shown.
 - **Alerts:** fixed rules find loss-making channels, falling categories, faulty products, slow delivery and low stock. Each alert shows its evidence and rule.
 - **Assistant:** labels every statement as a fact, calculation, assumption or recommendation, with sources you can open. Code outside the model checks each cited figure against its source and marks the ones that don't match as "Not verified". Without a model it falls back to metric lookups and word-for-word quotes, and says so.
 - **AI Workforce:** an Executive agent splits an objective between six specialists that work in parallel. Quality Assurance reviews their findings and Governance reviews any action they propose. The network is drawn from recorded events, and you can step through a finished run. Without a model, the agents follow fixed lookups and rules, and say so.
 - **Agent limits:** each agent has its own tools, retries, token budget and off switch, enforced in code. An administrator can stop them all at once.
 - **Approval Center:** proposed actions wait for an administrator and expire after 72 hours. Approving can add an entry to the decision log. Emails can be approved but **aren't sent**, because no email service is connected.
+- **Marketing Intelligence:** results and budget pace for each campaign, and an estimate of what each channel's next ad dollar would return, with its uncertainty.
+- **Sales Intelligence:** scores open leads and finds customers likely to stay away, with the main reasons for each prediction. Groups customers by how they buy.
+- **Model testing:** every model is tested on later records it never saw, next to simple rules. A new version is used only if it clearly beats the rule. Analysts can retrain, and all versions are kept.
+- **Financial Intelligence:** profit and loss by month, and unusual costs and order weeks. The detector is scored on problems planted in a copy of the data.
+- **Simulation Lab:** change ad budget, prices, conversion, retention, acquisition cost, staffing and expenses, and see profit, break-even and return next to the recorded year. 5,000 simulated years give the range, and every assumption is listed.
 - **Market Research:** saves public pages from sites you allow, then answers from those copies with links to the originals.
 - **Knowledge base:** reads PDF, DOCX, XLSX, CSV, TXT, JSON and HTML. Search combines meaning and exact words, runs on your machine, and respects each document's access level.
 - **Search test:** scores the live search on 36 fixed questions, including eight it should decline.
 - **Security:** password hashing, HTTP-only sessions, four roles, organization isolation enforced by queries and database keys, and an audit log.
 
+![Simulation Lab](docs/simulation-lab.png)
+![Sales Intelligence](docs/sales-intelligence.png)
 ![AI Workforce](docs/ai-workforce.png)
 
 All demo data is synthetic. Apex Performance Supply is a fictional company, and [docs/DATASET.md](docs/DATASET.md) explains how its history is generated.
@@ -86,11 +93,11 @@ Metric tests recompute each expected value separately in pandas from the generat
 | --- | --- |
 | Web | Next.js App Router, TypeScript, Tailwind CSS, shadcn-style components on Radix, TanStack Query, Recharts, React Flow, Framer Motion |
 | API | FastAPI, Pydantic, SQLAlchemy, Alembic, structlog |
-| Data | PostgreSQL with pgvector, NumPy, pandas |
+| Data and models | PostgreSQL with pgvector, NumPy, pandas, scikit-learn |
 | AI | LangGraph, Anthropic and OpenAI SDKs behind one interface, all-MiniLM-L6-v2 embeddings on ONNX Runtime |
 | Checks | Pytest, Playwright, Ruff, mypy, ESLint, GitHub Actions |
 
-Redis and scikit-learn join in the phase that first needs them.
+Redis joins in phase 5. XGBoost was tried and left out: it was no better than scikit-learn on this data, and it needs an extra system library on a Mac.
 
 ## Documentation
 
@@ -110,6 +117,7 @@ Redis and scikit-learn join in the phase that first needs them.
 | `role "..." does not exist` | `createuser -s "$(whoami)"`, or put a username in `NEXUS_DATABASE_URL` in `.env`. |
 | The page says the API is not responding | Check the `dev.sh` output. The API needs port 8000 free: `lsof -i :8000`. |
 | "Demo mode is off" | Set `NEXUS_DEMO_MODE=true` in `.env` and restart. |
-| Demo data looks wrong | `cd backend && uv run python -m app.seed.load --reset`. This deletes and rebuilds the demo company, including its decisions, uploaded documents, conversations and agent runs. |
+| Demo data looks wrong | `cd backend && uv run python -m app.seed.load --reset`. This deletes and rebuilds the demo company, including its decisions, uploaded documents, conversations, agent runs and trained models. |
+| "This model has not been trained yet" | Sign in as the owner and press **Train** on the model's card, or run `scripts/setup.sh` again. |
 | "Pages can only come from: ..." | Add the exact host name to `NEXUS_RESEARCH_HOSTS` in `.env` and restart. |
 | Signed out after changing `.env` | A new `NEXUS_JWT_SECRET` ends every session. Sign in again. |

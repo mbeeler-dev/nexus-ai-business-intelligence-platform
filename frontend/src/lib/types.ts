@@ -388,3 +388,236 @@ export interface ResearchSources {
   allowed_hosts: string[];
   sources: KnowledgeDocument[];
 }
+
+export type ModelKind = "churn" | "leads" | "segments";
+
+export interface Candidate {
+  name: string;
+  description: string;
+  auc: number;
+  average_precision: number;
+  brier: number;
+  used: boolean;
+}
+
+export interface Evaluation {
+  trained_rows: number;
+  tested_rows: number;
+  trained_on: Period;
+  tested_on: Period;
+  base_rate: number;
+  top_tenth_rate: number;
+  candidates: Candidate[];
+  auc_low: number;
+  auc_high: number;
+  gain_low: number;
+  gain_high: number;
+  calibration: { predicted: number; actual: number; rows: number }[];
+  importance: { label: string; auc_drop: number }[];
+  passed: boolean;
+}
+
+export interface Model {
+  kind: ModelKind;
+  predicts: string;
+  limitations: string[];
+  shown_version: number | null;
+  in_use: boolean;
+  classifier: Evaluation | null;
+  segments: {
+    customers: number;
+    chosen: number;
+    options: { groups: number; separation: number; stability: number }[];
+    passed: boolean;
+  } | null;
+  versions: {
+    version: number;
+    status: "active" | "retired" | "rejected";
+    data_through: string;
+    trained_by: string;
+    created_at: string;
+  }[];
+}
+
+export interface Driver {
+  label: string;
+  value: string;
+  effect: number;
+}
+
+export interface Churn {
+  as_of: string;
+  outcome_days: number;
+  customers: number;
+  expected_lost: number;
+  spend_at_risk: number;
+  late_after: number;
+  rows: {
+    customer_id: number;
+    name: string;
+    orders: number;
+    spend: number;
+    probability: number;
+    spend_at_risk: number;
+    drivers: Driver[];
+  }[];
+}
+
+export interface LeadScores {
+  as_of: string;
+  rows: {
+    lead_id: number;
+    company: string;
+    source: string;
+    industry: string;
+    created_on: string;
+    value: number;
+    probability: number;
+    expected_value: number;
+    drivers: Driver[];
+  }[];
+}
+
+export interface Segments {
+  as_of: string;
+  rows: {
+    name: string;
+    customers: number;
+    spend: number;
+    spend_share: number;
+    typical_recency: number;
+    typical_orders: number;
+    typical_spend: number;
+  }[];
+}
+
+export interface Pipeline {
+  period: Period;
+  open_leads: number;
+  open_value: number;
+  won: number;
+  lost: number;
+  win_rate: number | null;
+  sources: { lead_source: string; closed: number; win_rate: number }[];
+}
+
+export interface SpendResponse {
+  channel: string;
+  weeks: number;
+  recent_spend: number;
+  average_return: number;
+  next_dollar: number;
+  low: number;
+  high: number;
+  verdict: "room to grow" | "past the useful level" | "unclear";
+}
+
+export interface Marketing {
+  as_of: string;
+  history: Period;
+  recent: Period;
+  campaigns: {
+    id: number;
+    name: string;
+    channel: string;
+    start: string;
+    end: string;
+    budget: number;
+    spend: number;
+    elapsed: number;
+    projected_spend: number;
+    pace: "on track" | "over" | "under" | "ended";
+    orders: number;
+    net_revenue: number;
+    contribution: number;
+    roas: number | null;
+  }[];
+  response: SpendResponse[];
+  limitations: string[];
+}
+
+export interface Statement {
+  months: string[];
+  lines: { label: string; kind: "amount" | "total" | "share"; values: (number | null)[] }[];
+}
+
+export interface Anomalies {
+  period: Period;
+  findings: {
+    subject: string;
+    start: string;
+    end: string;
+    actual: number;
+    expected: number;
+    change: number;
+    strength: number;
+    unit: Unit;
+    basis: string;
+  }[];
+  scores: {
+    name: string;
+    description: string;
+    test: string;
+    planted: number;
+    caught: number;
+    flagged_untouched: number;
+  }[];
+  rule: string;
+  limitations: string[];
+}
+
+export interface Scenario {
+  ad_budget: number;
+  price: number;
+  conversion: number;
+  staffing: number;
+  acquisition_cost: number;
+  retention: number;
+  operating_expenses: number;
+  price_response: number;
+  ad_response: number;
+}
+
+export interface Outcome {
+  orders: number;
+  new_customers: number;
+  net_revenue: number;
+  cost_of_goods: number;
+  ad_spend: number;
+  staffing: number;
+  other_expenses: number;
+  profit: number;
+  cost_per_paid_customer: number | null;
+  break_even_orders: number | null;
+  break_even_revenue: number | null;
+}
+
+interface UncertainRange {
+  low: number;
+  middle: number;
+  high: number;
+}
+
+export interface Simulation {
+  history: Period;
+  recorded: Outcome;
+  scenario: Outcome;
+  added_spending: number;
+  added_profit: number;
+  return_on_added: number | null;
+  draws: number;
+  revenue_range: UncertainRange;
+  profit_range: UncertainRange;
+  chance_of_loss: number;
+  chance_of_gain: number | null;
+  histogram: { start: number; end: number; share: number }[];
+  sensitivity: { key: string; label: string; decrease: number; increase: number }[];
+  assumptions: {
+    label: string;
+    value: string;
+    distribution: string;
+    origin: string;
+    reason: string;
+  }[];
+  limitations: string[];
+}

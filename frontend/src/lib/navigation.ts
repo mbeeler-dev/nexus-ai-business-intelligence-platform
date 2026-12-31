@@ -36,34 +36,10 @@ export const NAVIGATION: { group: string; modules: Module[] }[] = [
   {
     group: "Intelligence",
     modules: [
-      {
-        slug: "marketing",
-        title: "Marketing Intelligence",
-        icon: Megaphone,
-        planned: {
-          phase: 4,
-          scope: ["Campaign returns and budget pacing", "Diminishing-returns analysis by channel"],
-        },
-      },
-      {
-        slug: "sales",
-        title: "Sales Intelligence",
-        icon: Handshake,
-        planned: {
-          phase: 4,
-          scope: ["Wholesale lead pipeline", "Conversion probability with explained drivers"],
-        },
-      },
+      { slug: "marketing", title: "Marketing Intelligence", icon: Megaphone },
+      { slug: "sales", title: "Sales Intelligence", icon: Handshake },
       { slug: "research", title: "Market Research", icon: Globe },
-      {
-        slug: "finance",
-        title: "Financial Intelligence",
-        icon: Landmark,
-        planned: {
-          phase: 4,
-          scope: ["Full profit and loss by month", "Expense anomaly detection"],
-        },
-      },
+      { slug: "finance", title: "Financial Intelligence", icon: Landmark },
     ],
   },
   {
@@ -82,18 +58,7 @@ export const NAVIGATION: { group: string; modules: Module[] }[] = [
         },
       },
       { slug: "knowledge", title: "Knowledge Base", icon: BookOpen },
-      {
-        slug: "simulation",
-        title: "Simulation Lab",
-        icon: FlaskConical,
-        planned: {
-          phase: 4,
-          scope: [
-            "Pricing, budget and retention scenarios",
-            "Monte Carlo ranges with every assumption shown",
-          ],
-        },
-      },
+      { slug: "simulation", title: "Simulation Lab", icon: FlaskConical },
     ],
   },
   {

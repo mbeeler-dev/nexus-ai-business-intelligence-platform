@@ -1,6 +1,6 @@
 # Architecture
 
-## Phases 1 to 3, as built
+## Phases 1 to 4, as built
 
 ```mermaid
 flowchart LR
@@ -17,6 +17,8 @@ flowchart LR
     R --> C[assistant]
     R --> W[Agent runs]
     R --> AP[approvals]
+    R --> PR[predictions]
+    R --> X[marketing, anomalies, simulation]
     C --> T[Read-only tools]
     W --> T
     W -->|proposes| AP
@@ -25,6 +27,10 @@ flowchart LR
     T --> I
     T --> K
     T --> O[operations]
+    T --> PR
+    T --> X
+    PR --> CL[classifier]
+    X --> M
     F --> M
     I --> M
     Q --> M
@@ -34,6 +40,7 @@ flowchart LR
   K --> E[Local embedding model]
   K --> P
   M --> P[(PostgreSQL and pgvector)]
+  PR -->|versions as plain numbers| P
   S[Synthetic generator] -->|COPY| P
 ```
 
@@ -47,6 +54,7 @@ flowchart LR
 | `backend/app/seed/` | Data generator and loader. |
 | `frontend/src/components/dashboard/` | Command Center. |
 | `frontend/src/components/workforce/` | Agent network, reports and agent settings. |
+| `frontend/src/components/models/` | Test results, reasons and versions of a model. |
 | `frontend/src/components/ui/` | Design system. |
 
 ## Decisions
@@ -63,7 +71,7 @@ flowchart LR
 
 **The question bar is not called AI.** It is a pattern matcher. If any part of a question is not understood, it declines instead of answering a different question.
 
-**The forecast must beat a baseline.** On the demo data, repeating last year's value beats the regression, so that is what the app uses and shows.
+**The forecast must beat a baseline.** On the demo data, last year's value adjusted for the last four weeks of growth beats both regressions, so that is what the app uses and shows. The four-week window was one of three tried on the same backtest, so its lead is slightly optimistic.
 
 **The model chooses lookups; code decides access.** Tools are created for one user, with the organization and role already fixed, and all of them only read. Neither a model nor a document can pass in another organization or a higher role.
 
@@ -78,6 +86,20 @@ flowchart LR
 **Demo visitors stay separate.** They share one account, so their conversations are tied to the browser session, and they never reach a paid model.
 
 **An agent run is a LangGraph graph.** Its steps are plan, specialists in parallel, quality review, report, and governance. Every step is written to PostgreSQL as it happens, and the network view draws only those events. The app stores short summaries and tool names, never a model's private reasoning.
+
+**Models are tested on the future, not on random rows.** The churn model learns from snapshots of past dates, each described only by what was known that day. Every training outcome is settled before the test period starts. Refunds are left out, because their dates aren't recorded and could leak the future. After testing, the model is refitted on all settled data.
+
+**A model must earn its place.** Each one runs next to a simple rule and next to giving everyone the same chance. A new version goes into use only if the low end of its 95% lead over the rule is above zero and its probabilities beat the average. Otherwise it is stored as failed and the old version stays.
+
+**The model in use is logistic regression.** Gradient boosting is trained for comparison and wasn't better on this data. Logistic regression gives exact reasons for each prediction. It is stored as plain numbers in PostgreSQL, so loading a model can't run code.
+
+**Next-dollar returns are estimates, not experiments.** Weekly orders are compared with ad spend, using channels without ads as a stand-in for overall demand. The range comes from resampling four-week blocks. If it crosses $1, the app says it can't tell.
+
+**Detectors are tested by planting problems.** No one labelled which past months were wrong, so changes of a known size are planted in a copy of the data. The limits were chosen with the same test.
+
+**A scenario starts from the recorded year.** With nothing changed, it reproduces that year exactly. Demand, repeat buying and cost of goods vary as much as the records did. The responses to price and ad budget are assumptions, and the user can change them. The random seed is fixed, so a scenario always gives the same answer.
+
+**Customer names stay out of the churn tool.** Agents get customer numbers, because a model provider doesn't need the names.
 
 **Limits sit outside the model.** Each agent has a fixed tool list, and the toolbox refuses anything else, whatever the model asks for. Retries, tool rounds and token budgets are checked in code before each model call, so one call can overshoot its budget but the next one won't start.
 
@@ -98,7 +120,7 @@ flowchart LR
 | 1. Platform (done) | Schema, dataset, metrics, dashboard, sign-in | |
 | 2. Assistant and knowledge (done) | Claude, OpenAI-compatible and Ollama providers, document upload, search with citations | Models call the phase 1 services as tools. Documents are untrusted data. |
 | 3. Workforce (done) | Nine agents in LangGraph, live network view, approvals, Market Research | Tool limits are enforced in code outside the model. |
-| 4. Prediction and simulation | Churn, lead scoring, segments, anomalies, Monte Carlo, plus Marketing, Sales and Financial Intelligence | Time-based validation against baselines, with versioned models. |
+| 4. Prediction and simulation (done) | Churn, lead scoring, segments, anomalies, Monte Carlo, plus Marketing, Sales and Financial Intelligence | Time-based validation against baselines, with versioned models. |
 | 5. Automation | Workflow builder, scheduling, connectors | Idempotent steps. External actions need an approval record. Adds Redis. |
 | 6. Trust and release | AI Observatory, regression set, hardening, deployment | Unmeasurable quality gets a label, not a percentage. |
 

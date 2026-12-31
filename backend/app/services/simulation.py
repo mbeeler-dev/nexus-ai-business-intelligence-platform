@@ -321,8 +321,12 @@ def simulate(db: Session, org_id: int, scenario: ScenarioIn) -> SimulationOut:
         assumptions=[
             Assumption(
                 label="Response to price",
-                value=f"A 1% price rise changes orders by {scenario.price_response:g}%",
-                distribution=f"Triangular, {price_range[0]:.1f} to {price_range[1]:.1f}",
+                value=f"A 1% price rise changes orders by {scenario.price_response:g}%".replace(
+                    "-", "−"
+                ),
+                distribution=f"Triangular, {price_range[0]:.1f} to {price_range[1]:.1f}".replace(
+                    "-", "−"
+                ),
                 origin="assumed",
                 reason="Product prices never changed in the records, so it cannot be measured.",
             ),

@@ -1,6 +1,6 @@
 # Project status
 
-**Phase 3 of 6 is built and tested, except for a run against a real AI model.** Last updated December 31, 2026.
+**Phase 4 of 6 is built and tested, except for a run against a real AI model.** Last updated December 31, 2026.
 
 ## Completed
 
@@ -43,14 +43,28 @@
 - Market Research: pages saved from allowed sites, quoted and cited with links
 - A no-model mode for all of it, labelled as fixed rules
 
+### Phase 4: predictions and simulation
+
+- Churn, lead conversion and customer group models, with retraining, versions and an audit entry for each training
+- Tests on later periods against simple rules, with calibration, input importance and stated limits
+- A version that doesn't beat the simple rule is kept but not used
+- Reasons for every prediction
+- Two more forecast candidates, one of them a learned model
+- Unusual expense and weekly order detection, scored on planted problems
+- Marketing Intelligence: campaign results, budget pace and return on the next ad dollar
+- Sales Intelligence: pipeline, scored leads, customers at risk and customer groups
+- Financial Intelligence: monthly profit and loss, anomalies, history and forecast
+- Simulation Lab: seven business inputs and two adjustable assumptions, break-even, return on added spending, sensitivity and 5,000 simulated years
+- Six new read-only tools, so the assistant and agents can use these results
+
 ## Test results
 
 December 31, 2026, on Ubuntu 24.04 with PostgreSQL 16, Python 3.13 and Node 22, from a clean copy using `scripts/setup.sh` and `scripts/test.sh`:
 
 | Check | Result |
 | --- | --- |
-| Backend tests | 155 passed |
-| Browser tests | 18 passed (15 desktop, 3 phone) |
+| Backend tests | 201 passed |
+| Browser tests | 24 passed (20 desktop, 4 phone) |
 | Ruff, mypy strict, ESLint, TypeScript | Clean |
 | Migration matches models | Yes |
 
@@ -58,9 +72,31 @@ Forecast backtest on the synthetic data (12 weeks ahead, 6 starting points, lowe
 
 | Model | WAPE |
 | --- | ---: |
-| Same week last year (used) | 19.5% |
+| Last year with recent growth (used) | 17.1% |
+| Same week last year | 19.5% |
 | Recent average | 21.6% |
+| Machine learning (ridge regression) | 22.2% |
 | Trend and season | 24.0% |
+
+The growth window was one of three tried on this same backtest, so 17.1% is slightly optimistic.
+
+Prediction models, tested on later records they never saw. AUC is the chance of ranking a true case above a false one: 0.5 is guessing, 1 is perfect.
+
+| Model | Tested on | AUC (95% range) | Gradient boosting | Simple rule | Lead over the rule (95% range) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Churn: no order in 90 days | 3,910 customers | 0.690 (0.67–0.71) | 0.688 | 0.637 | 0.044 to 0.065 |
+| Lead conversion | 405 leads | 0.722 (0.67–0.78) | 0.640 | 0.642 | 0.030 to 0.132 |
+
+Of the tenth ranked most likely, 87% of customers didn't return (64% overall) and 60% of leads were won (34% overall). These are moderate models: useful for ordering a list, not for judging one customer.
+
+Anomaly detector, with problems planted in a copy of the data:
+
+| Test | Detector found | Simple rule found | Detector flagged untouched | Simple rule flagged untouched |
+| --- | ---: | ---: | ---: | ---: |
+| 20% rise in an expense | 98% | 92% | 14% | 20% |
+| 30% drop in weekly orders | 89% | 84% | 9% | 12% |
+
+The detector's limits were chosen with this same test. Some untouched periods it flags are real changes in the dataset.
 
 Search test on the sample documents (28 answerable questions, 8 unanswerable):
 
@@ -75,6 +111,11 @@ Settings were tuned on these same questions, so the scores are optimistic. Hybri
 ## Current limitations
 
 - **No real model has answered yet.** The Claude and OpenAI-compatible adapters were tested with their real SDKs against simulated replies, and the full app, agents included, against a stand-in Ollama server. Answer quality is unmeasured, and so is the cost of a real agent run.
+- **Model scores come from synthetic data.** The models partly rediscover the generator's own rules, so the scores say nothing about a real business. A real one would need retraining on its own records.
+- Churn predictions need about 15 months of orders. Smaller workspaces get a message instead.
+- Models are retrained by hand. Nothing watches for falling accuracy yet.
+- Next-dollar ad returns come from past weeks, not from an experiment. Two of five channels are too uncertain to call.
+- Price response in the Simulation Lab is an assumption, because prices never changed in the records. Uncertain inputs are drawn separately, though in reality they move together.
 - The figure check compares numbers, not meaning. A sentence can misread its source and still pass.
 - The instruction filter matches known patterns and will miss others.
 - **Approved emails are not sent.** No email service is connected, and the approval says so. Logging a decision is the only action that is carried out.
@@ -85,7 +126,7 @@ Settings were tuned on these same questions, so the scores are optimistic. Hybri
 - Research pages are saved copies and don't refresh by themselves. Adding the same address again updates one.
 - Live answers appear all at once, without streaming, and can take up to two minutes per model call.
 - Scanned PDFs are refused, because there is no text recognition. Search is tuned for English.
-- 7 of 14 navigation items are not built. They open a page that states the planned phase and scope.
+- Workflow Studio, Integrations and AI Observatory are not built. They open a page that states the planned phase and scope.
 - The dashboard shows no workflow status or time savings, because nothing produces them yet.
 - Setup has not been run on an Apple Silicon Mac.
 - Rate limiting is held in memory, so it covers one API process.
@@ -95,12 +136,11 @@ Settings were tuned on these same questions, so the scores are optimistic. Hybri
 - shadcn components were written by hand to its conventions, because its registry was unreachable during development.
 - `npm install` prints peer warnings, because Next.js's ESLint plugins do not list ESLint 10 yet. Linting works.
 
-## Next: phase 4
+## Next: phase 5
 
-1. Churn, lead conversion and revenue models, validated on later periods against baselines
-2. Customer segments and anomaly detection
-3. Simulation Lab
-4. Marketing, Sales and Financial Intelligence pages
+1. Workflow Studio: drag-and-drop builder, templates, scheduling and run history
+2. Integrations, starting with CSV import, marked connected only after a real test
+3. External actions tied to approvals, and Redis for shared queues and limits
 
 Still open from phases 2 and 3: a run against a real AI model, once an API key is set up.
 
