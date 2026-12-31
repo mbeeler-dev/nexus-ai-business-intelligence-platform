@@ -13,6 +13,7 @@ from app.db import SessionLocal
 from app.security import hash_password
 from app.seed.generate import generate
 from app.services.knowledge import Duplicate, add_document
+from app.services.predictions import train_missing
 
 SLUG = "apex-performance-supply"
 DEMO_EMAIL = "demo@apex.example"
@@ -74,6 +75,7 @@ def load(db: Session, *, reset: bool = False) -> bool:
     if existing:
         # Children first: the same-organization keys do not cascade.
         tables: list[type[m.OrgRow]] = [
+            m.ModelVersion,
             m.Approval,
             m.RunEvent,
             m.AgentTask,
@@ -163,6 +165,8 @@ def main() -> None:
         else:
             print("Demo company already loaded. Use --reset to rebuild it.")
         print(f"Added {load_documents(db)} sample documents.")
+        org_id = db.scalars(select(m.Organization.id).where(m.Organization.slug == SLUG)).one()
+        print(f"Trained {train_missing(db, org_id)} predictive models.")
 
 
 if __name__ == "__main__":

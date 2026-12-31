@@ -16,8 +16,17 @@ from sqlalchemy.orm import Session
 from app.ai.checks import numbers_in, unsupported_numbers
 from app.ai.providers import Tool, ToolCall, ToolResult
 from app.models import Decision
-from app.schemas import Comparison, Figure, Period, Source, ToolRun
-from app.services import forecast, insights, knowledge, metrics, operations
+from app.schemas import Comparison, Figure, ModelKind, Period, Source, ToolRun
+from app.services import (
+    anomalies,
+    forecast,
+    insights,
+    knowledge,
+    marketing,
+    metrics,
+    operations,
+    predictions,
+)
 
 
 class ToolError(Exception):
@@ -132,9 +141,16 @@ class Toolbox:
         except ValidationError as error:
             problems = "; ".join(f"{e['loc']}: {e['msg']}" for e in error.errors())
             result = ToolResult(call.id, f"Invalid arguments. {problems}", is_error=True)
+        except predictions.NotTrained as error:
+            # Not a failure: the agent can still report everything else it found.
+            result = ToolResult(call.id, json.dumps({"note": str(error)}))
         except metrics.NoBusinessData:
             result = ToolResult(call.id, "There are no orders to calculate from.", is_error=True)
-        except (ToolError, metrics.EmptyRange, forecast.NotEnoughHistory) as error:
+        except (
+            ToolError,
+            metrics.EmptyRange,
+            forecast.NotEnoughHistory,
+        ) as error:
             result = ToolResult(call.id, str(error), is_error=True)
         self.runs.append(
             ToolRun(
@@ -367,6 +383,158 @@ class Toolbox:
             ],
         }
 
+    def get_campaigns(self, args: Until) -> Any:
+        result = marketing.marketing(self._db, self._org_id, args.end)
+        return {
+            "as_of": result.as_of,
+            "campaigns": [
+                self.add_source(
+                    row.model_dump(mode="json", exclude={"id"}),
+                    type="data",
+                    title=row.name,
+                    detail=f"Campaign results up to {result.as_of}. Contribution is gross profit "
+                    "minus ad spend.",
+                    figures=[
+                        Figure(label="Budget", value=row.budget, unit="currency"),
+                        Figure(label="Spent", value=row.spend, unit="currency"),
+                        Figure(label="Net revenue", value=row.net_revenue, unit="currency"),
+                        Figure(label="Contribution", value=row.contribution, unit="currency"),
+                    ],
+                )
+                for row in result.campaigns[:10]
+            ],
+            "next_dollar_by_channel": [
+                self.add_source(
+                    row.model_dump(mode="json"),
+                    type="data",
+                    title=f"{row.channel}: return on more ad spend",
+                    detail="Estimated from past weeks, not an experiment. Gross profit per dollar.",
+                    figures=[
+                        Figure(label="Average dollar", value=row.average_return, unit="currency"),
+                        Figure(label="Next dollar", value=row.next_dollar, unit="currency"),
+                        Figure(label="Low end", value=row.low, unit="currency"),
+                        Figure(label="High end", value=row.high, unit="currency"),
+                    ],
+                )
+                for row in result.response
+            ],
+            "limitations": result.limitations,
+        }
+
+    def get_lead_scores(self, _: NoArguments) -> Any:
+        result = predictions.lead_scores(self._db, self._org_id)
+        return {
+            "as_of": result.as_of,
+            "leads": [
+                self.add_source(
+                    # "source" is taken: it holds the id that statements cite.
+                    {
+                        "lead_source": row.source,
+                        **row.model_dump(mode="json", exclude={"lead_id", "source"}),
+                    },
+                    type="data",
+                    title=f"Lead: {row.company}",
+                    detail="Predicted by the lead conversion model, not a stored fact.",
+                    figures=[
+                        Figure(label="Chance to win", value=row.probability, unit="percent"),
+                        Figure(label="Estimated value", value=row.value, unit="currency"),
+                    ],
+                )
+                for row in result.rows[:10]
+            ],
+        }
+
+    def get_churn_risk(self, _: NoArguments) -> Any:
+        result = predictions.churn(self._db, self._org_id, limit=10)
+        return self.add_source(
+            {
+                **result.model_dump(mode="json", exclude={"rows"}),
+                # Customers go by number: a model provider has no need for their names.
+                "highest_spend_at_risk": [
+                    row.model_dump(mode="json", exclude={"name"}) for row in result.rows
+                ],
+            },
+            type="data",
+            title="Customers at risk",
+            detail=f"Predicted by the churn model: no order within {result.outcome_days} days.",
+            figures=[
+                Figure(label="Recent customers", value=result.customers, unit="number"),
+                Figure(label="Expected not to return", value=result.expected_lost, unit="number"),
+                Figure(label="Spend at risk", value=result.spend_at_risk, unit="currency"),
+            ],
+        )
+
+    def get_customer_segments(self, _: NoArguments) -> Any:
+        result = predictions.segments(self._db, self._org_id)
+        return {
+            "as_of": result.as_of,
+            "segments": [
+                self.add_source(
+                    row.model_dump(),
+                    type="data",
+                    title=row.name,
+                    detail="Customer group found by clustering on recency, orders and spend.",
+                    figures=[
+                        Figure(label="Customers", value=row.customers, unit="number"),
+                        Figure(label="Share of spend", value=row.spend_share, unit="percent"),
+                    ],
+                )
+                for row in result.rows
+            ],
+        }
+
+    def get_anomalies(self, _: NoArguments) -> Any:
+        result = anomalies.anomalies(self._db, self._org_id)
+        return {
+            "period": _span(result.period),
+            "rule": result.rule,
+            "anomalies": [
+                self.add_source(
+                    row.model_dump(mode="json"),
+                    type="data",
+                    title=f"{row.subject}, {row.start} to {row.end}",
+                    detail=f"Compared with {row.basis}.",
+                    figures=[
+                        Figure(label="Actual", value=row.actual, unit=row.unit),
+                        Figure(label="Expected", value=row.expected, unit=row.unit),
+                    ],
+                )
+                for row in result.findings
+            ],
+        }
+
+    def get_model_tests(self, _: NoArguments) -> Any:
+        tested = []
+        titles: dict[ModelKind, str] = {"churn": "Churn model", "leads": "Lead conversion model"}
+        for kind, title in titles.items():
+            result = predictions.describe(self._db, self._org_id, kind)
+            if result.classifier is None:
+                continue
+            used, rule = result.classifier.candidates[0], result.classifier.candidates[2]
+            tested.append(
+                self.add_source(
+                    {
+                        "model": title,
+                        "predicts": result.predicts,
+                        "in_use": result.in_use,
+                        "ranking_score": used.auc,
+                        "simple_rule_score": rule.auc,
+                        "simple_rule": rule.description,
+                        "tested_rows": result.classifier.tested_rows,
+                        "limitations": result.limitations,
+                    },
+                    type="data",
+                    title=f"{title}, version {result.shown_version}",
+                    detail="Tested on later records it was not trained on. The ranking score is "
+                    "AUC: 0.5 is guessing, 1 is perfect.",
+                    figures=[
+                        Figure(label="Model", value=used.auc, unit="number"),
+                        Figure(label="Simple rule", value=rule.auc, unit="number"),
+                    ],
+                )
+            )
+        return {"models": tested}
+
     def check_data(self, _: NoArguments) -> Any:
         checks = operations.data_checks(self._db, self._org_id)
         return self.add_source(
@@ -475,6 +643,37 @@ TOOLS: dict[str, tuple[str, type[BaseModel], Callable[[Toolbox, Any], Any]]] = {
         "Overhead expenses by category for the full months in a period.",
         Dates,
         Toolbox.get_expenses,
+    ),
+    "get_campaigns": (
+        "Recent campaigns with budget, spend and results, and what each channel's next ad dollar "
+        "would probably return.",
+        Until,
+        Toolbox.get_campaigns,
+    ),
+    "get_lead_scores": (
+        "Open wholesale leads most likely to be won, with the predicted chance and its reasons.",
+        NoArguments,
+        Toolbox.get_lead_scores,
+    ),
+    "get_churn_risk": (
+        "How many recent customers are predicted not to order again, and the spend at risk.",
+        NoArguments,
+        Toolbox.get_churn_risk,
+    ),
+    "get_customer_segments": (
+        "Customer groups by how recently, how often and how much they bought.",
+        NoArguments,
+        Toolbox.get_customer_segments,
+    ),
+    "get_anomalies": (
+        "Unusual expenses and weeks of orders in the last year, compared with what was usual.",
+        NoArguments,
+        Toolbox.get_anomalies,
+    ),
+    "get_model_tests": (
+        "How well the churn and lead models did on later records, next to a simple rule.",
+        NoArguments,
+        Toolbox.get_model_tests,
     ),
     "check_data": (
         "Checks the stored records for gaps and errors that would distort other figures.",

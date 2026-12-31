@@ -34,6 +34,7 @@ from app.db import SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.seed.generate import generate  # noqa: E402
 from app.seed.load import load, load_documents  # noqa: E402
+from app.services.predictions import train_missing  # noqa: E402
 
 BACKEND = Path(__file__).parents[1]
 
@@ -50,6 +51,7 @@ def database() -> Iterator[None]:
     with SessionLocal() as db:
         load(db)
         load_documents(db)
+        train_missing(db, 1)
         _load_rival(db)
     yield
     engine.dispose()

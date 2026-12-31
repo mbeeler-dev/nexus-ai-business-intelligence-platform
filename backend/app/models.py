@@ -19,6 +19,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -461,3 +462,31 @@ class Approval(OrgRow):
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     note: Mapped[str | None] = mapped_column(Text)
     result: Mapped[str | None] = mapped_column(Text)
+
+
+class ModelVersion(OrgRow):
+    """One training run of a predictive model. Versions are never changed or deleted, only
+    replaced by a newer one that passed its test."""
+
+    __tablename__ = "model_versions"
+    __table_args__ = (
+        UniqueConstraint("org_id", "kind", "version"),
+        CheckConstraint("kind in ('churn','leads','segments')", name="kind"),
+        CheckConstraint("status in ('active','retired','rejected')", name="status"),
+        Index(
+            "uq_model_versions_active",
+            "org_id",
+            "kind",
+            unique=True,
+            postgresql_where=text("status = 'active'"),
+        ),
+    )
+    kind: Mapped[str] = mapped_column(String(20))
+    version: Mapped[int]
+    status: Mapped[str] = mapped_column(String(20))
+    # Plain numbers, never code: weights, averages and group centers.
+    params: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    evaluation: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    data_through: Mapped[date]
+    trained_by: Mapped[str] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -22,6 +22,7 @@ dependencies = [
     "pypdf>=7.4.2",
     "python-docx>=1.2.0",
     "python-multipart>=0.0.37",
+    "scikit-learn>=1.10.0",
     "sqlalchemy>=2.1.10",
     "structlog>=26.1.0",
     "tokenizers>=1.0.1",
@@ -46,7 +47,7 @@ extend-immutable-calls = ["fastapi.Depends", "fastapi.Query"]
 strict = true
 plugins = ["pydantic.mypy"]
 [[tool.mypy.overrides]]
-module = ["pandas.*", "onnxruntime.*", "openpyxl.*"]
+module = ["pandas.*", "onnxruntime.*", "openpyxl.*", "sklearn.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

@@ -42,6 +42,21 @@ def _marketing(use: Use, _: str, dates: dict[str, Any]) -> list[Statement]:
                 row,
             )
         )
+    past = [
+        row
+        for row in use("get_campaigns", end=dates.get("end"))["next_dollar_by_channel"]
+        if row["verdict"] == "past the useful level"
+    ]
+    if past:
+        worst = past[-1]
+        said.append(
+            _say(
+                "assumption",
+                f"More {worst['channel']} budget would probably not pay off: the next ad dollar is "
+                f"estimated to return at most {format_value(worst['high'], 'currency')}.",
+                worst,
+            )
+        )
     return said
 
 
@@ -78,6 +93,16 @@ def _sales(use: Use, _: str, dates: dict[str, Any]) -> list[Statement]:
                 worst,
             )
         )
+    if leads := use("get_lead_scores").get("leads"):
+        top = leads[0]
+        said.append(
+            _say(
+                "calculation",
+                f"{top['company']} is the open lead most likely to be won, with a predicted chance "
+                f"of {format_value(top['probability'], 'percent')}.",
+                top,
+            )
+        )
     return said
 
 
@@ -110,6 +135,18 @@ def _financial(use: Use, _: str, dates: dict[str, Any]) -> list[Statement]:
                 costs[0],
             )
         )
+    unusual = [a for a in use("get_anomalies")["anomalies"] if a["unit"] == "currency"]
+    if unusual:
+        latest = unusual[0]
+        said.append(
+            _say(
+                "calculation",
+                f"{latest['subject']} was {format_value(latest['actual'], 'currency')} from "
+                f"{latest['start']} to {latest['end']}, against an expected "
+                f"{format_value(latest['expected'], 'currency')}.",
+                latest,
+            )
+        )
     return said
 
 
@@ -137,12 +174,33 @@ def _customer(use: Use, _: str, dates: dict[str, Any]) -> list[Statement]:
                 low,
             )
         )
+    risk = use("get_churn_risk")
+    if "customers" in risk:
+        said.append(
+            _say(
+                "calculation",
+                f"Of {risk['customers']:,} recent customers, about "
+                f"{risk['expected_lost']:,.0f} are predicted not to order within "
+                f"{risk['outcome_days']} days. That puts "
+                f"{format_value(risk['spend_at_risk'], 'currency')} of spend at risk.",
+                risk,
+            )
+        )
     return said
 
 
 def _data_science(use: Use, _: str, __: dict[str, Any]) -> list[Statement]:
     row = use("get_forecast")
     model = next(m for m in row["models"] if m["selected"])
+    tests = [
+        _say(
+            "calculation",
+            f"The {test['model'].lower()} scored {test['ranking_score']:.2f} at ranking later "
+            f"records, against {test['simple_rule_score']:.2f} for a simple rule.",
+            test,
+        )
+        for test in use("get_model_tests")["models"]
+    ]
     return [
         _say(
             "calculation",
@@ -152,6 +210,7 @@ def _data_science(use: Use, _: str, __: dict[str, Any]) -> list[Statement]:
             row,
         ),
         _say("assumption", row["limitations"][-1].replace("It ", "The forecast ", 1), row),
+        *tests,
     ]
 
 
@@ -207,7 +266,7 @@ AGENTS: dict[str, Agent] = {
         title="Marketing",
         role="Works out which channels and campaigns earn more than they cost.",
         prefix="M",
-        tools=_SHARED | {"get_breakdown", "get_trend", "search_documents"},
+        tools=_SHARED | {"get_breakdown", "get_trend", "get_campaigns", "search_documents"},
         proposes=_ALL,
         playbook=_marketing,
         topics=r"market|campaign|channel|\bads?\b|advert|spend|traffic|social|convers|promot",
@@ -215,9 +274,10 @@ AGENTS: dict[str, Agent] = {
     ),
     "sales": Agent(
         title="Sales",
-        role="Follows the wholesale lead pipeline, win rates and product demand.",
+        role="Follows the wholesale lead pipeline, scores open leads and watches product demand.",
         prefix="L",
-        tools=_SHARED | {"get_sales_pipeline", "get_breakdown", "search_documents"},
+        tools=_SHARED
+        | {"get_sales_pipeline", "get_lead_scores", "get_breakdown", "search_documents"},
         proposes=_ALL,
         playbook=_sales,
         topics=r"sales|sell|lead|pipeline|wholesale|deal|win rate|demand|stock|inventory",
@@ -234,18 +294,19 @@ AGENTS: dict[str, Agent] = {
     ),
     "financial": Agent(
         title="Financial",
-        role="Explains revenue, profit, cost and overheads.",
+        role="Explains revenue, profit, cost and overheads, and points out unusual expenses.",
         prefix="F",
-        tools=_SHARED | {"get_trend", "get_expenses", "list_decisions"},
+        tools=_SHARED | {"get_trend", "get_expenses", "get_anomalies", "list_decisions"},
         proposes=("log_decision",),
         playbook=_financial,
         topics=r"financ|profit|margin|revenue|cost|expens|cash|overhead|budget|loss",
     ),
     "customer": Agent(
         title="Customer Intelligence",
-        role="Finds what customers complain about, from tickets, reviews, refunds and delivery.",
+        role="Finds what customers complain about, and predicts who will not come back.",
         prefix="C",
-        tools=_SHARED | {"get_customer_signals", "search_documents"},
+        tools=_SHARED
+        | {"get_customer_signals", "get_churn_risk", "get_customer_segments", "search_documents"},
         proposes=_ALL,
         playbook=_customer,
         topics=r"customer|support|ticket|review|refund|return|complain|deliver|retention|churn",
@@ -253,9 +314,11 @@ AGENTS: dict[str, Agent] = {
     ),
     "data_science": Agent(
         title="Data Science",
-        role="Forecasts revenue and states how far to trust the forecast.",
+        role="Forecasts revenue and states how far to trust it and the predictive models.",
         prefix="D",
-        tools=frozenset({"get_forecast", "get_trend", "get_metrics", "calculate"}),
+        tools=frozenset(
+            {"get_forecast", "get_model_tests", "get_trend", "get_metrics", "calculate"}
+        ),
         playbook=_data_science,
         topics=r"forecast|predict|trend|next (week|month|quarter|year)|outlook|season",
     ),

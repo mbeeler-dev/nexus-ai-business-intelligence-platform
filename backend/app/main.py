@@ -10,7 +10,16 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from app.ai import workforce
-from app.api import agents, assistant, auth, dashboard, knowledge, organization, research
+from app.api import (
+    agents,
+    assistant,
+    auth,
+    dashboard,
+    intelligence,
+    knowledge,
+    organization,
+    research,
+)
 from app.api.deps import DB
 from app.config import get_settings
 from app.schemas import HealthOut
@@ -18,6 +27,7 @@ from app.services.embeddings import ModelMissing
 from app.services.forecast import NotEnoughHistory
 from app.services.metrics import EmptyRange, NoBusinessData
 from app.services.parsing import MAX_BYTES
+from app.services.predictions import NotTrained
 
 structlog.configure(
     processors=[
@@ -43,7 +53,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(
     title="NEXUS AI API",
-    version="0.3.0",
+    version="0.4.0",
     lifespan=lifespan,
     docs_url="/api/docs",
     openapi_url="/api/openapi.json",
@@ -88,6 +98,7 @@ async def no_data(_: Request, __: Exception) -> JSONResponse:
     return JSONResponse({"detail": "This organization has no orders yet."}, 409)
 
 
+@app.exception_handler(NotTrained)
 @app.exception_handler(NotEnoughHistory)
 async def not_enough_history(_: Request, error: Exception) -> JSONResponse:
     return JSONResponse({"detail": str(error)}, 409)
@@ -106,6 +117,7 @@ async def model_missing(_: Request, error: Exception) -> JSONResponse:
 api = APIRouter(prefix="/api/v1")
 api.include_router(auth.router)
 api.include_router(dashboard.router)
+api.include_router(intelligence.router)
 api.include_router(organization.router)
 api.include_router(knowledge.router)
 api.include_router(assistant.router)

@@ -542,3 +542,327 @@ class WebSourceIn(BaseModel):
 class ResearchSourcesOut(BaseModel):
     allowed_hosts: list[str]
     sources: list[DocumentOut]
+
+
+# --- Predictive models --------------------------------------------------------------------
+
+ModelKind = Literal["churn", "leads", "segments"]
+Share = Annotated[float, Field(ge=0, le=1)]
+
+
+class Candidate(BaseModel):
+    """One way of predicting, scored on the same later rows as the others."""
+
+    name: str
+    description: str
+    # Chance that a true case is ranked above a false one. 0.5 is guessing.
+    auc: float
+    average_precision: float
+    # Average squared error of the probabilities. Lower is better.
+    brier: float
+    used: bool
+
+
+class CalibrationBin(BaseModel):
+    predicted: float
+    actual: float
+    rows: int
+
+
+class Importance(BaseModel):
+    label: str
+    auc_drop: float
+
+
+class Driver(BaseModel):
+    label: str
+    value: str
+    # In log-odds. Above zero raises the predicted chance.
+    effect: float
+
+
+class Evaluation(BaseModel):
+    trained_rows: int
+    tested_rows: int
+    trained_on: Period
+    tested_on: Period
+    base_rate: float
+    # How many of the tenth ranked highest turned out true.
+    top_tenth_rate: float
+    candidates: list[Candidate]
+    # 95% ranges from resampling the test rows.
+    auc_low: float
+    auc_high: float
+    gain_low: float
+    gain_high: float
+    calibration: list[CalibrationBin]
+    importance: list[Importance]
+    passed: bool
+
+
+class ClusterScore(BaseModel):
+    groups: int
+    separation: float
+    stability: float
+
+
+class SegmentEvaluation(BaseModel):
+    customers: int
+    chosen: int
+    options: list[ClusterScore]
+    passed: bool
+
+
+class ModelVersionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    version: int
+    status: Literal["active", "retired", "rejected"]
+    data_through: date
+    trained_by: str
+    created_at: datetime
+
+
+class ModelOut(BaseModel):
+    kind: ModelKind
+    predicts: str
+    limitations: list[str]
+    shown_version: int | None
+    in_use: bool
+    classifier: Evaluation | None
+    segments: SegmentEvaluation | None
+    versions: list[ModelVersionOut]
+
+
+class AtRiskCustomer(BaseModel):
+    customer_id: int
+    name: str
+    orders: int
+    spend: float
+    probability: Share
+    spend_at_risk: float
+    drivers: list[Driver]
+
+
+class ChurnOut(BaseModel):
+    as_of: date
+    outcome_days: int
+    customers: int
+    expected_lost: float
+    spend_at_risk: float
+    # Deliveries slower than this count as late. The model found the number itself.
+    late_after: int
+    rows: list[AtRiskCustomer]
+
+
+class LeadScore(BaseModel):
+    lead_id: int
+    company: str
+    source: str
+    industry: str
+    created_on: date
+    value: float
+    probability: Share
+    expected_value: float
+    drivers: list[Driver]
+
+
+class LeadScoresOut(BaseModel):
+    as_of: date
+    rows: list[LeadScore]
+
+
+class Segment(BaseModel):
+    name: str
+    customers: int
+    spend: float
+    spend_share: float
+    typical_recency: float
+    typical_orders: float
+    typical_spend: float
+
+
+class SegmentsOut(BaseModel):
+    as_of: date
+    rows: list[Segment]
+
+
+# --- Marketing, sales and finance ---------------------------------------------------------
+
+
+class CampaignRow(BaseModel):
+    id: int
+    name: str
+    channel: str
+    start: date
+    end: date
+    budget: float
+    spend: float
+    # Share of the campaign's days that have passed.
+    elapsed: float
+    projected_spend: float
+    pace: Literal["on track", "over", "under", "ended"]
+    orders: int
+    net_revenue: float
+    contribution: float
+    roas: float | None
+
+
+class SpendResponse(BaseModel):
+    channel: str
+    weeks: int
+    recent_spend: float
+    # Gross profit per ad dollar: on average lately, and for the next one with its 90% range.
+    average_return: float
+    next_dollar: float
+    low: float
+    high: float
+    verdict: Literal["room to grow", "past the useful level", "unclear"]
+
+
+class MarketingOut(BaseModel):
+    as_of: date
+    history: Period
+    recent: Period
+    campaigns: list[CampaignRow]
+    response: list[SpendResponse]
+    limitations: list[str]
+
+
+class LeadSource(BaseModel):
+    lead_source: str
+    closed: int
+    win_rate: float
+
+
+class PipelineOut(BaseModel):
+    period: Period
+    open_leads: int
+    open_value: float
+    won: int
+    lost: int
+    win_rate: float | None
+    sources: list[LeadSource]
+
+
+class StatementLine(BaseModel):
+    label: str
+    kind: Literal["amount", "total", "share"]
+    # One per month. None where it cannot be calculated.
+    values: list[float | None]
+
+
+class StatementOut(BaseModel):
+    months: list[date]
+    lines: list[StatementLine]
+
+
+class Anomaly(BaseModel):
+    subject: str
+    start: date
+    end: date
+    actual: float
+    expected: float
+    change: float
+    # Times the usual variation.
+    strength: float
+    unit: Unit
+    basis: str
+
+
+class DetectorScore(BaseModel):
+    name: str
+    description: str
+    test: str
+    planted: int
+    caught: float
+    flagged_untouched: float
+
+
+class AnomaliesOut(BaseModel):
+    period: Period
+    findings: list[Anomaly]
+    scores: list[DetectorScore]
+    rule: str
+    limitations: list[str]
+
+
+# --- Simulation ---------------------------------------------------------------------------
+
+
+class ScenarioIn(BaseModel):
+    """Changes as shares: 0.1 is 10% more than the recorded year."""
+
+    model_config = ConfigDict(extra="forbid")
+    ad_budget: float = Field(0, ge=-1, le=2)
+    price: float = Field(0, ge=-0.3, le=0.3)
+    conversion: float = Field(0, ge=-0.5, le=0.5)
+    staffing: float = Field(0, ge=-0.5, le=0.5)
+    acquisition_cost: float = Field(0, ge=-0.5, le=1)
+    retention: float = Field(0, ge=-0.5, le=0.5)
+    operating_expenses: float = Field(0, ge=-0.5, le=0.5)
+    # Assumptions, not decisions.
+    price_response: float = Field(-1.2, ge=-3, le=0)
+    ad_response: float = Field(0.3, ge=0.05, le=1)
+
+
+class Outcome(BaseModel):
+    orders: float
+    new_customers: float
+    net_revenue: float
+    cost_of_goods: float
+    ad_spend: float
+    staffing: float
+    other_expenses: float
+    profit: float
+    cost_per_paid_customer: float | None
+    break_even_orders: float | None
+    break_even_revenue: float | None
+
+
+class UncertainRange(BaseModel):
+    """One in twenty simulated years ends below `low`, and one in twenty above `high`."""
+
+    low: float
+    middle: float
+    high: float
+
+
+class HistogramBin(BaseModel):
+    start: float
+    end: float
+    share: float
+
+
+class Sensitivity(BaseModel):
+    """Change in profit when one input alone moves 10% down or up from the scenario."""
+
+    key: str
+    label: str
+    decrease: float
+    increase: float
+
+
+class Assumption(BaseModel):
+    label: str
+    value: str
+    distribution: str
+    origin: str
+    reason: str
+
+
+class SimulationOut(BaseModel):
+    history: Period
+    recorded: Outcome
+    scenario: Outcome
+    added_spending: float
+    added_profit: float
+    return_on_added: float | None
+    draws: int
+    revenue_range: UncertainRange
+    profit_range: UncertainRange
+    chance_of_loss: float
+    chance_of_gain: float | None
+    histogram: list[HistogramBin]
+    sensitivity: list[Sensitivity]
+    assumptions: list[Assumption]
+    limitations: list[str]

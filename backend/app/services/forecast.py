@@ -1,4 +1,4 @@
-"""Weekly revenue forecast. Three simple models compete in a rolling backtest and the most
+"""Weekly revenue forecast. Several models compete in a rolling backtest and the most
 accurate one produces the forecast; the backtest errors also give the uncertainty range."""
 
 from collections.abc import Callable
@@ -7,6 +7,7 @@ from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
+from sklearn.linear_model import RidgeCV
 from sqlalchemy.orm import Session
 
 from app.schemas import ForecastOut, ForecastPoint, ModelScore
@@ -17,7 +18,8 @@ HORIZON = 12
 ORIGINS = 6
 ORIGIN_STEP = 4
 YEAR = 365.25 / 7
-MIN_WEEKS = 53 + HORIZON + ORIGIN_STEP * (ORIGINS - 1)
+GROWTH_WEEKS = 4
+MIN_WEEKS = 52 + 2 * GROWTH_WEEKS + HORIZON + ORIGIN_STEP * (ORIGINS - 1)
 
 
 class NotEnoughHistory(Exception):
@@ -41,12 +43,40 @@ def same_week_last_year(history: Array, horizon: int) -> Array:
     return history[len(history) - 52 : len(history) - 52 + horizon]
 
 
+def last_year_with_growth(history: Array, horizon: int) -> Array:
+    before = history[-52 - GROWTH_WEEKS : -52].sum()
+    growth = history[-GROWTH_WEEKS:].sum() / before if before > 0 else 1.0
+    grown: Array = same_week_last_year(history, horizon) * growth
+    return grown
+
+
+def learned(history: Array, horizon: int) -> Array:
+    """Ridge regression on last year's week and the season. How strongly to hold the weights
+    back is chosen by cross-validation inside the history it is given."""
+    n = len(history)
+    logs = np.log1p(history)
+    x = np.column_stack(
+        [logs[: n + horizon - 52], _design(np.arange(52, n + horizon, dtype=float))[:, 2:6]]
+    )
+    known = n - 52
+    mean, spread = x[:known].mean(axis=0), np.maximum(x[:known].std(axis=0), 1e-9)
+    scaled = (x - mean) / spread
+    model = RidgeCV(np.logspace(-1, 3, 9)).fit(scaled[:known], logs[52:])
+    predicted: Array = np.expm1(model.predict(scaled[known:]))
+    return np.maximum(predicted, 0)
+
+
 def recent_average(history: Array, horizon: int) -> Array:
     return np.full(horizon, history[-4:].mean())
 
 
 MODELS: dict[str, tuple[str, Callable[[Array, int], Array]]] = {
     "Trend and season": ("Log-linear trend with three yearly cycles", trend_and_season),
+    "Last year with recent growth": (
+        "Last year's weeks, scaled by how the last four weeks compare with the year before",
+        last_year_with_growth,
+    ),
+    "Machine learning": ("Ridge regression on last year's week and the season", learned),
     "Same week last year": ("Baseline: repeats the value from 52 weeks ago", same_week_last_year),
     "Recent average": ("Baseline: average of the last four weeks", recent_average),
 }

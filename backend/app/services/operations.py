@@ -1,11 +1,13 @@
 """Sales pipeline, customer signals, overheads and data checks, computed from stored records."""
 
+from calendar import monthrange
+from datetime import date
 from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.schemas import Period
+from app.schemas import Period, StatementLine, StatementOut
 from app.services import metrics
 
 Rows = list[dict[str, Any]]
@@ -115,4 +117,55 @@ def data_checks(db: Session, org_id: int) -> Rows:
         """,
         org_id,
         span,
+    )
+
+
+def statement(db: Session, org_id: int, months: int = 12) -> StatementOut:
+    """Profit and loss for the latest months, from the same ledger as every other figure."""
+    span = metrics.history(db, org_id)
+    first = span.end.year * 12 + span.end.month - months
+    start = max(span.start, date(first // 12, first % 12 + 1, 1))
+    by_month: dict[date, list[Any]] = {}
+    for row in metrics.ledger(db, org_id, Period(start=start, end=span.end)):
+        by_month.setdefault(row["day"].replace(day=1), []).append(row)
+    totals = [metrics.total(rows) for rows in by_month.values()]
+    # A month cut short by the end of the history gets the same share of its expenses.
+    share = {m: len(rows) / monthrange(m.year, m.month)[1] for m, rows in by_month.items()}
+    booked: dict[str, dict[date, float]] = {}
+    for row in db.execute(
+        text("""
+        select category, month, amount::float8 as amount from operating_expenses
+        where org_id = :org and month between :start and :end order by category, month
+        """),
+        {"org": org_id, "start": min(by_month), "end": span.end},
+    ).mappings():
+        booked.setdefault(row["category"], {})[row["month"]] = row["amount"]
+
+    def line(label: str, values: list[float | None], kind: Any = "amount") -> StatementLine:
+        return StatementLine(label=label, kind=kind, values=values)
+
+    def of_revenue(amounts: list[float]) -> list[float | None]:
+        return [
+            a / t.net_revenue if t.net_revenue > 0 else None
+            for a, t in zip(amounts, totals, strict=True)
+        ]
+
+    return StatementOut(
+        months=list(by_month),
+        lines=[
+            line("Gross sales", [t.gross_sales for t in totals]),
+            line("Discounts", [-t.discounts for t in totals]),
+            line("Refunds", [-t.refunds for t in totals]),
+            line("Net revenue", [t.net_revenue for t in totals], "total"),
+            line("Cost of goods", [-t.cogs for t in totals]),
+            line("Gross profit", [t.gross_profit for t in totals], "total"),
+            line("Gross margin", of_revenue([t.gross_profit for t in totals]), "share"),
+            line("Ad spend", [-t.ad_spend for t in totals]),
+            *(
+                line(name, [-amounts.get(m, 0.0) * share[m] for m in by_month])
+                for name, amounts in booked.items()
+            ),
+            line("Operating profit", [t.operating_profit for t in totals], "total"),
+            line("Operating margin", of_revenue([t.operating_profit for t in totals]), "share"),
+        ],
     )
