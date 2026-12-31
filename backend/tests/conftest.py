@@ -22,6 +22,7 @@ os.environ.update(
     NEXUS_ADMIN_EMAIL="owner@apex.example",
     NEXUS_DEMO_MODE="true",
     NEXUS_LOG_LEVEL="ERROR",
+    NEXUS_AI_PROVIDER="none",
 )
 
 from fastapi.testclient import TestClient  # noqa: E402
@@ -32,7 +33,7 @@ from app import security  # noqa: E402
 from app.db import SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.seed.generate import generate  # noqa: E402
-from app.seed.load import load  # noqa: E402
+from app.seed.load import load, load_documents  # noqa: E402
 
 BACKEND = Path(__file__).parents[1]
 
@@ -48,6 +49,7 @@ def database() -> Iterator[None]:
     command.upgrade(config, "head")
     with SessionLocal() as db:
         load(db)
+        load_documents(db)
         _load_rival(db)
     yield
     engine.dispose()

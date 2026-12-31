@@ -5,8 +5,10 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     CheckConstraint,
+    Computed,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -18,7 +20,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 Money = Numeric(12, 2)
@@ -63,8 +65,12 @@ class OrgRow(Base):
     org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"))
 
 
-def same_org_fk(column: str, table: str) -> ForeignKeyConstraint:
-    return ForeignKeyConstraint(["org_id", column], [f"{table}.org_id", f"{table}.id"])
+def same_org_fk(column: str, table: str, *, cascade: bool = False) -> ForeignKeyConstraint:
+    return ForeignKeyConstraint(
+        ["org_id", column],
+        [f"{table}.org_id", f"{table}.id"],
+        ondelete="CASCADE" if cascade else None,
+    )
 
 
 class User(OrgRow):
@@ -265,4 +271,80 @@ class AuditLog(OrgRow):
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     action: Mapped[str] = mapped_column(String(80))
     detail: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+EMBEDDING_SIZE = 384
+
+
+class Document(OrgRow):
+    __tablename__ = "documents"
+    __table_args__ = (
+        UniqueConstraint("org_id", "id"),
+        UniqueConstraint("org_id", "content_hash"),
+        CheckConstraint("min_role in ('viewer','analyst','admin','owner')", name="min_role"),
+    )
+    title: Mapped[str] = mapped_column(String(200))
+    filename: Mapped[str] = mapped_column(String(255))
+    kind: Mapped[str] = mapped_column(String(10))
+    size_bytes: Mapped[int]
+    # Hash of the extracted text, so a renamed or re-saved copy still counts as a duplicate.
+    content_hash: Mapped[str] = mapped_column(String(64))
+    # The lowest role allowed to read the document. Search filters on it.
+    min_role: Mapped[str] = mapped_column(String(20))
+    details: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    is_synthetic: Mapped[bool] = mapped_column(default=False)
+    embedding_model: Mapped[str] = mapped_column(String(80))
+    uploaded_by: Mapped[str] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Chunk(OrgRow):
+    __tablename__ = "chunks"
+    __table_args__ = (
+        same_org_fk("document_id", "documents", cascade=True),
+        UniqueConstraint("org_id", "document_id", "position"),
+        Index("ix_chunks_search", "search", postgresql_using="gin"),
+    )
+    document_id: Mapped[int]
+    position: Mapped[int]
+    location: Mapped[str] = mapped_column(String(200))
+    text: Mapped[str] = mapped_column(Text)
+    # Reads like an instruction to an AI. People can see it; the assistant is never given it.
+    suspicious: Mapped[bool]
+    # shortcut: exact vector scan, add an HNSW index past roughly 100,000 passages.
+    embedding: Mapped[Any] = mapped_column(Vector(EMBEDDING_SIZE))
+    search: Mapped[Any] = mapped_column(
+        TSVECTOR, Computed("to_tsvector('english'::regconfig, text)", persisted=True)
+    )
+
+
+class Conversation(OrgRow):
+    __tablename__ = "conversations"
+    __table_args__ = (
+        UniqueConstraint("org_id", "id"),
+        Index(None, "org_id", "owner_key", "updated_at"),
+    )
+    # "user:<id>", or "session:<id>" for the shared demo account, so visitors stay separate.
+    owner_key: Mapped[str] = mapped_column(String(60))
+    title: Mapped[str] = mapped_column(String(120))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class Message(OrgRow):
+    __tablename__ = "messages"
+    __table_args__ = (same_org_fk("conversation_id", "conversations", cascade=True),)
+    conversation_id: Mapped[int] = mapped_column(index=True)
+    question: Mapped[str] = mapped_column(Text)
+    # The full answer as shown: statements, sources, tool calls and any error.
+    answer: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    mode: Mapped[str] = mapped_column(String(20))
+    model: Mapped[str | None] = mapped_column(String(120))
+    input_tokens: Mapped[int | None]
+    output_tokens: Mapped[int | None]
+    # NULL when the price is not known, never a guess.
+    cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
+    latency_ms: Mapped[int]
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

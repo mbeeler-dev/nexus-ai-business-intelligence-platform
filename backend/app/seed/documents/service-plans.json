@@ -1,0 +1,5 @@
+[
+  {"plan": "Apex Basic", "price_per_year": 0, "benefits": ["Order tracking", "45-day returns"], "note": "Fictional plan, written for the NEXUS AI demo"},
+  {"plan": "Apex Garage", "price_per_year": 49, "benefits": ["Free ground delivery", "Priority chat", "Extended 90-day returns"], "cancellation": "Any time, with the unused months refunded"},
+  {"plan": "Apex Track", "price_per_year": 129, "benefits": ["Free expedited delivery", "Dedicated fitment specialist", "Early access to clearance"], "cancellation": "Within 30 days for a full refund, otherwise at renewal"}
+]

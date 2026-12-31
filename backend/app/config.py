@@ -2,9 +2,9 @@
 
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -21,6 +21,22 @@ class Settings(BaseSettings):
     session_hours: int = 8
     demo_mode: bool = False
     log_level: str = "INFO"
+    # "none" keeps the assistant on its deterministic mode.
+    ai_provider: Literal["none", "anthropic", "openai", "ollama"] = "none"
+    ai_model: str | None = None
+    # Without a key, the Anthropic SDK finds its own credentials (ANTHROPIC_API_KEY, `ant` login).
+    ai_api_key: SecretStr | None = None
+    ai_base_url: str | None = None
+    model_dir: Path = Path(__file__).resolve().parents[1] / ".models"
+
+    @model_validator(mode="after")
+    def check_ai(self) -> Self:
+        if self.ai_provider in ("openai", "ollama") and not self.ai_model:
+            raise ValueError(f"Set NEXUS_AI_MODEL to the {self.ai_provider} model to use.")
+        if self.ai_provider == "openai" and not self.ai_api_key:
+            raise ValueError("Set NEXUS_AI_API_KEY to use the openai provider.")
+        return self
+
     # Only read by the seed command, to create the first owner account.
     admin_email: str = "owner@apex.example"
     admin_password: SecretStr | None = None

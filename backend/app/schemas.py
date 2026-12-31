@@ -1,7 +1,7 @@
 """API contracts. frontend/src/lib/types.ts mirrors this file."""
 
 from datetime import date, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
@@ -198,6 +198,159 @@ class AuditEntry(BaseModel):
     action: str
     detail: dict[str, str | int]
     created_at: datetime
+
+
+AccessLevel = Literal["viewer", "analyst", "admin", "owner"]
+SearchMode = Literal["hybrid", "keyword", "semantic"]
+
+
+class DocumentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    title: str
+    filename: str
+    kind: str
+    size_bytes: int
+    min_role: AccessLevel
+    details: dict[str, str | int]
+    is_synthetic: bool
+    embedding_model: str
+    uploaded_by: str
+    created_at: datetime
+    passages: int
+    suspicious_passages: int
+
+
+class PassageOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    location: str
+    text: str
+    suspicious: bool
+
+
+class DocumentDetailOut(BaseModel):
+    document: DocumentOut
+    content: list[PassageOut]
+
+
+class PassageHit(PassageOut):
+    document_id: int
+    title: str
+    kind: str
+    similarity: float
+    # Rank in each list before merging. None means that search did not find the passage.
+    meaning_place: int | None
+    word_place: int | None
+
+
+class SearchIn(BaseModel):
+    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=500)]
+
+
+class SearchOut(BaseModel):
+    hits: list[PassageHit]
+
+
+class EvaluationScore(BaseModel):
+    mode: SearchMode
+    # Shares of the answerable questions whose expected passage was ranked first / in the top five.
+    first: float
+    top_five: float
+    mean_reciprocal_rank: float
+    # Share of the unanswerable questions for which nothing was returned.
+    declined: float
+
+
+class EvaluationCase(BaseModel):
+    question: str
+    expected_document: str | None
+    # Rank of the expected passage under hybrid search, up to 5.
+    rank: int | None
+    returned: str | None
+    passed: bool
+
+
+class EvaluationOut(BaseModel):
+    answerable: int
+    unanswerable: int
+    scores: list[EvaluationScore]
+    cases: list[EvaluationCase]
+
+
+# What a statement is, so readers can tell stored facts from the assistant's own judgement.
+# "unverified" is only ever set by our checks, when a statement's sources don't support it.
+StatementKind = Literal["fact", "calculation", "assumption", "recommendation", "unverified"]
+
+
+class Statement(BaseModel):
+    kind: StatementKind
+    text: str
+    sources: list[str]
+
+
+class Source(BaseModel):
+    """What a statement points at: a document passage, or figures computed from stored records."""
+
+    id: str
+    type: Literal["document", "data"]
+    title: str
+    detail: str
+    document_id: int | None = None
+    text: str | None = None
+    figures: list[Figure] = []
+
+
+class ToolRun(BaseModel):
+    name: str
+    arguments: dict[str, Any]
+    ok: bool
+    ms: int
+
+
+class AssistantAnswer(BaseModel):
+    statements: list[Statement]
+    sources: list[Source]
+    tools: list[ToolRun]
+    # Said by the application, not by a model: how the answer was made or what was left out.
+    note: str | None = None
+    error: str | None = None
+
+
+class AssistantIn(BaseModel):
+    conversation_id: int | None = None
+    question: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=3, max_length=2000)
+    ]
+
+
+class MessageOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    conversation_id: int
+    question: str
+    answer: AssistantAnswer
+    mode: Literal["deterministic", "live"]
+    model: str | None
+    input_tokens: int | None
+    output_tokens: int | None
+    cost_usd: float | None
+    latency_ms: int
+    created_at: datetime
+
+
+class ConversationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    title: str
+    updated_at: datetime
+
+
+class AssistantStatus(BaseModel):
+    mode: Literal["deterministic", "live"]
+    provider: str | None
+    model: str | None
+    note: str
 
 
 class HealthOut(BaseModel):

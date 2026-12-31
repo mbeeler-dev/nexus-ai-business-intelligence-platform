@@ -1,0 +1,12 @@
+Shipping and Delivery Standards
+Apex Performance Supply. Fictional company, written for the NEXUS AI demo. Revised January 12, 2026.
+
+Orders placed before 2 p.m. Eastern on a business day leave the warehouse the same day. Later orders leave the next business day.
+
+Standard ground delivery should arrive within 4 days of the order. Expedited delivery should arrive within 2 days. The service target is that 92% of ground orders arrive on time in any calendar month.
+
+When an order is more than 2 days late, support contacts the customer first, before the customer writes in, and offers a $15 store credit. An order that is 7 or more days late qualifies for a full refund of its shipping charge.
+
+Oversized items such as exhaust systems, bumpers and wheel sets ship by freight. The carrier calls to arrange a delivery window, and someone has to be present to sign.
+
+If monthly on-time delivery stays below 85% for two months in a row, the operations manager must open a review of the carrier contract and present alternatives to the executive team.

@@ -1,0 +1,8 @@
+Supplier,Category,Country,Lead time (days),Minimum order,Payment terms,Contact role
+Harborline Friction,Brakes,United States,9,50 units,Net 30,Account manager
+Veltra Motorsport,Suspension,Germany,34,20 units,Net 45,Export desk
+Okada Filtration,Engine,Japan,28,100 units,Net 30,Regional sales
+LumaForge,Lighting,Taiwan,31,60 units,50% in advance,Quality lead
+Stonebridge Exhaust,Exhaust,United States,14,10 units,Net 30,Account manager
+Cadence Audio,Car Audio,South Korea,40,150 units,Letter of credit,Export desk
+Ridgeway Wheels,Wheels,Italy,45,16 units,Net 60,Distribution

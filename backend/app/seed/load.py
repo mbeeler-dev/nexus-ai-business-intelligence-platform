@@ -1,6 +1,7 @@
 """Load the synthetic company. Usage: python -m app.seed.load [--reset]"""
 
 import argparse
+from pathlib import Path
 
 import pandas as pd
 from sqlalchemy import delete, func, select, text
@@ -11,6 +12,7 @@ from app.config import get_settings
 from app.db import SessionLocal
 from app.security import hash_password
 from app.seed.generate import generate
+from app.services.knowledge import Duplicate, add_document
 
 SLUG = "apex-performance-supply"
 DEMO_EMAIL = "demo@apex.example"
@@ -71,7 +73,15 @@ def load(db: Session, *, reset: bool = False) -> bool:
         return False
     if existing:
         # Children first: the same-organization keys do not cascade.
-        tables: list[type[m.OrgRow]] = [m.AuditLog, *reversed(BUSINESS_TABLES), m.User]
+        tables: list[type[m.OrgRow]] = [
+            m.Message,
+            m.Conversation,
+            m.Chunk,
+            m.Document,
+            m.AuditLog,
+            *reversed(BUSINESS_TABLES),
+            m.User,
+        ]
         for model in tables:
             db.execute(delete(model).where(model.org_id == existing.id))
         db.delete(existing)
@@ -106,6 +116,35 @@ def load(db: Session, *, reset: bool = False) -> bool:
     return True
 
 
+DOCUMENTS = Path(__file__).parent / "documents"
+# Everything else is readable by every role.
+RESTRICTED = {"executive-planning-memo.txt": m.Role.ADMIN}
+
+
+def load_documents(db: Session) -> int:
+    """Add the sample documents the demo company does not have yet. Returns how many."""
+    org_id = db.scalars(select(m.Organization.id).where(m.Organization.slug == SLUG)).one()
+    added = 0
+    for path in sorted(DOCUMENTS.iterdir()):
+        try:
+            with db.begin_nested():
+                add_document(
+                    db,
+                    org_id,
+                    path.name,
+                    path.read_bytes(),
+                    title=path.stem.replace("-", " ").capitalize(),
+                    min_role=RESTRICTED.get(path.name, m.Role.VIEWER),
+                    uploaded_by="Sample data",
+                    is_synthetic=True,
+                )
+            added += 1
+        except Duplicate:
+            continue
+    db.commit()
+    return added
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -118,6 +157,7 @@ def main() -> None:
             )
         else:
             print("Demo company already loaded. Use --reset to rebuild it.")
+        print(f"Added {load_documents(db)} sample documents.")
 
 
 if __name__ == "__main__":

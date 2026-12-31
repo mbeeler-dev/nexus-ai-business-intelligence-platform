@@ -6,7 +6,7 @@ import { useSyncExternalStore } from "react";
 
 import { Card, CardHeader, QueryState } from "@/components/ui/card";
 import { Segmented } from "@/components/ui/segmented";
-import { api, useDataProfile, useMe } from "@/lib/api";
+import { api, useAssistantStatus, useDataProfile, useMe } from "@/lib/api";
 import { formatSpan, formatValue } from "@/lib/format";
 import type { AuditEntry } from "@/lib/types";
 
@@ -70,6 +70,7 @@ function AuditLog() {
 export function SettingsView() {
   const { data: me } = useMe();
   const profile = useDataProfile();
+  const assistant = useAssistantStatus();
   if (!me) return null;
   return (
     <div className="max-w-3xl space-y-4">
@@ -95,6 +96,24 @@ export function SettingsView() {
             </dd>
           </div>
         </dl>
+      </Card>
+      <Card>
+        <CardHeader
+          title="AI model"
+          description="Set by the server's environment. Keys are never shown here or sent to the browser."
+        />
+        {assistant.data ? (
+          <div className="border-t px-5 py-3 text-sm">
+            <p>
+              {assistant.data.mode === "live"
+                ? `${assistant.data.provider}, ${assistant.data.model}`
+                : "Not in use"}
+            </p>
+            <p className="mt-0.5 text-muted-foreground">{assistant.data.note}</p>
+          </div>
+        ) : (
+          <QueryState error={assistant.error} retry={assistant.refetch} className="h-12" />
+        )}
       </Card>
       <Card>
         <CardHeader

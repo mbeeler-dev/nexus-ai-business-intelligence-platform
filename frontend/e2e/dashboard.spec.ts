@@ -1,11 +1,6 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
-async function openDemo(page: Page) {
-  await page.goto("/login");
-  await page.getByRole("button", { name: "Explore the demo" }).click();
-  await expect(page.getByRole("heading", { name: "Command Center" })).toBeVisible();
-  await expect(page.getByTestId("metric-net_revenue")).toHaveText(/\$/);
-}
+import { openDemo } from "./helpers";
 
 test("a signed-out visitor is sent to the login page", async ({ page }) => {
   await page.goto("/settings");

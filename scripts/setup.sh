@@ -9,7 +9,7 @@ for tool in uv node npm psql openssl; do
 done
 if ((${#missing[@]})); then
   echo "Missing: ${missing[*]}"
-  echo "On a Mac: brew install uv node postgresql@17 && brew services start postgresql@17"
+  echo "On a Mac: brew install uv node postgresql@17 pgvector && brew services start postgresql@17"
   echo "Then add psql to your PATH: export PATH=\"\$(brew --prefix)/opt/postgresql@17/bin:\$PATH\""
   exit 1
 fi
@@ -42,7 +42,15 @@ if ! psql "$url" -qc "select 1" >/dev/null 2>&1; then
   echo "Created database $database."
 fi
 
-(cd backend && uv sync --quiet && uv run alembic upgrade head && uv run python -m app.seed.load)
+if [[ -z "$(psql "$url" -Atqc "select 1 from pg_available_extensions where name = 'vector'")" ]]; then
+  echo "PostgreSQL is missing the pgvector extension, which document search needs."
+  echo "On a Mac: brew install pgvector. On Ubuntu: apt install postgresql-<version>-pgvector."
+  exit 1
+fi
+
+# The second step downloads the search model once (80 MB) and checks its fingerprint.
+(cd backend && uv sync --quiet && uv run python -m app.services.embeddings)
+(cd backend && uv run alembic upgrade head && uv run python -m app.seed.load)
 (cd frontend && npm ci --no-fund --no-audit --loglevel=error)
 
 echo

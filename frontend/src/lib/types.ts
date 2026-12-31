@@ -101,7 +101,12 @@ export interface Forecast {
   }[];
   horizon_weeks: number;
   horizon_total: number;
-  models: { name: string; description: string; wape: number; selected: boolean }[];
+  models: {
+    name: string;
+    description: string;
+    wape: number;
+    selected: boolean;
+  }[];
   backtest_origins: number;
   interval_note: string;
   limitations: string[];
@@ -145,9 +150,116 @@ export interface DataProfile {
   is_synthetic: boolean;
   tables: { table: string; rows: number }[];
 }
+
 export interface AuditEntry {
   id: number;
   action: string;
   detail: Record<string, string | number>;
   created_at: string;
+}
+
+export interface KnowledgeDocument {
+  id: number;
+  title: string;
+  filename: string;
+  kind: string;
+  size_bytes: number;
+  min_role: Role;
+  details: Record<string, string | number>;
+  is_synthetic: boolean;
+  embedding_model: string;
+  uploaded_by: string;
+  created_at: string;
+  passages: number;
+  suspicious_passages: number;
+}
+
+export interface Passage {
+  id: number;
+  location: string;
+  text: string;
+  suspicious: boolean;
+}
+
+export interface DocumentDetail {
+  document: KnowledgeDocument;
+  content: Passage[];
+}
+
+export interface PassageHit extends Passage {
+  document_id: number;
+  title: string;
+  kind: string;
+  similarity: number;
+  meaning_place: number | null;
+  word_place: number | null;
+}
+
+export interface Evaluation {
+  answerable: number;
+  unanswerable: number;
+  scores: {
+    mode: "hybrid" | "keyword" | "semantic";
+    first: number;
+    top_five: number;
+    mean_reciprocal_rank: number;
+    declined: number;
+  }[];
+  cases: {
+    question: string;
+    expected_document: string | null;
+    rank: number | null;
+    returned: string | null;
+    passed: boolean;
+  }[];
+}
+
+export type StatementKind = "fact" | "calculation" | "assumption" | "recommendation" | "unverified";
+
+export interface Source {
+  id: string;
+  type: "document" | "data";
+  title: string;
+  detail: string;
+  document_id: number | null;
+  text: string | null;
+  figures: Figure[];
+}
+
+export interface AssistantMessage {
+  id: number;
+  conversation_id: number;
+  question: string;
+  answer: {
+    statements: { kind: StatementKind; text: string; sources: string[] }[];
+    sources: Source[];
+    tools: {
+      name: string;
+      arguments: Record<string, unknown>;
+      ok: boolean;
+      ms: number;
+    }[];
+    note: string | null;
+    error: string | null;
+  };
+  mode: "deterministic" | "live";
+  model: string | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  cost_usd: number | null;
+  latency_ms: number;
+  created_at: string;
+}
+
+export interface Conversation {
+  id: number;
+  title: string;
+  updated_at: string;
+}
+
+export interface AssistantStatus {
+  mode: "deterministic" | "live";
+  provider: string | null;
+  model: string | null;
+  note: string;
 }

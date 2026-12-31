@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 
-import type { DataProfile, Me } from "./types";
+import type { AssistantStatus, DataProfile, Me } from "./types";
 
 export class ApiError extends Error {
   constructor(
@@ -11,13 +11,18 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T>(path: string, init?: { method: "POST"; body?: unknown }): Promise<T> {
+export async function api<T>(
+  path: string,
+  init?: { method: "POST" | "DELETE"; body?: unknown },
+): Promise<T> {
+  // The browser has to set a form's content type itself, because it adds the boundary.
+  const isForm = init?.body instanceof FormData;
   let response: Response;
   try {
     response = await fetch(`/api/v1${path}`, {
       method: init?.method,
-      headers: init?.body ? { "Content-Type": "application/json" } : undefined,
-      body: init?.body ? JSON.stringify(init.body) : undefined,
+      headers: init?.body && !isForm ? { "Content-Type": "application/json" } : undefined,
+      body: isForm ? (init.body as FormData) : init?.body ? JSON.stringify(init.body) : undefined,
     });
   } catch {
     throw new ApiError(0, "Can't reach NEXUS. Check your connection and try again.");
@@ -41,4 +46,13 @@ export async function api<T>(path: string, init?: { method: "POST"; body?: unkno
 export const useMe = () => useQuery({ queryKey: ["me"], queryFn: () => api<Me>("/auth/me") });
 
 export const useDataProfile = () =>
-  useQuery({ queryKey: ["data-profile"], queryFn: () => api<DataProfile>("/organization/data") });
+  useQuery({
+    queryKey: ["data-profile"],
+    queryFn: () => api<DataProfile>("/organization/data"),
+  });
+
+export const useAssistantStatus = () =>
+  useQuery({
+    queryKey: ["assistant-status"],
+    queryFn: () => api<AssistantStatus>("/assistant/status"),
+  });

@@ -1,0 +1,12 @@
+Customer Support Handbook
+Apex Performance Supply. Fictional company, written for the NEXUS AI demo. Version 6, May 2026.
+
+First replies go out within 4 business hours for email and within 60 seconds for live chat. Tickets about safety, such as brakes, steering or suspension, always go to the front of the queue.
+
+Never give advice on defeating emissions equipment or on street use of parts sold for off-road use only. Send the customer to the product's compliance note instead.
+
+If a part does not fit, check the year, model and trim against the fitment guide before starting a return. About half of these cases are solved by sending the right adapter or bracket.
+
+Escalate to a support lead when a customer mentions an injury, property damage, a lawyer or the press. Do not discuss fault or offer compensation before the lead replies.
+
+Agents can give goodwill credit of up to $25 per customer per year without approval.

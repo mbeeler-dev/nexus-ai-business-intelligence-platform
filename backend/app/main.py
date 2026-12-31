@@ -8,12 +8,14 @@ from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
-from app.api import auth, dashboard, organization
+from app.api import assistant, auth, dashboard, knowledge, organization
 from app.api.deps import DB
 from app.config import get_settings
 from app.schemas import HealthOut
+from app.services.embeddings import ModelMissing
 from app.services.forecast import NotEnoughHistory
 from app.services.metrics import EmptyRange, NoBusinessData
+from app.services.parsing import MAX_BYTES
 
 structlog.configure(
     processors=[
@@ -31,7 +33,7 @@ log = structlog.get_logger()
 
 app = FastAPI(
     title="NEXUS AI API",
-    version="0.1.0",
+    version="0.2.0",
     docs_url="/api/docs",
     openapi_url="/api/openapi.json",
     redoc_url=None,
@@ -48,8 +50,14 @@ async def log_requests(
         request_id=request_id, method=request.method, path=request.url.path
     )
     started = time.perf_counter()
+    # Checked before the body is read, because FastAPI parses uploads before it checks sign-in.
+    length = request.headers.get("content-length", "0")
+    chunked = "transfer-encoding" in request.headers
     try:
-        response = await call_next(request)
+        if chunked or not length.isdigit() or int(length) > MAX_BYTES + 100_000:
+            response: Response = JSONResponse({"detail": "Files can be up to 10 MB."}, 413)
+        else:
+            response = await call_next(request)
     except Exception:
         log.exception("request_failed")
         response = JSONResponse(
@@ -79,10 +87,17 @@ async def empty_range(_: Request, error: Exception) -> JSONResponse:
     return JSONResponse({"detail": str(error)}, 422)
 
 
+@app.exception_handler(ModelMissing)
+async def model_missing(_: Request, error: Exception) -> JSONResponse:
+    return JSONResponse({"detail": str(error)}, 503)
+
+
 api = APIRouter(prefix="/api/v1")
 api.include_router(auth.router)
 api.include_router(dashboard.router)
 api.include_router(organization.router)
+api.include_router(knowledge.router)
+api.include_router(assistant.router)
 
 
 @api.get("/health", tags=["health"])

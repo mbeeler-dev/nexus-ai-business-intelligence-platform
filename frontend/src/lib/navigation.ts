@@ -29,19 +29,7 @@ export const NAVIGATION: { group: string; modules: Module[] }[] = [
     group: "Operate",
     modules: [
       { slug: "", title: "Command Center", icon: Gauge },
-      {
-        slug: "assistant",
-        title: "NEXUS Assistant",
-        icon: MessagesSquare,
-        planned: {
-          phase: 2,
-          scope: [
-            "Chat over your business data with Claude, OpenAI-compatible or local Ollama models",
-            "Calls the same metric functions as the Command Center, so numbers match",
-            "Separates retrieved facts, calculations, assumptions and recommendations",
-          ],
-        },
-      },
+      { slug: "assistant", title: "NEXUS Assistant", icon: MessagesSquare },
       {
         slug: "workforce",
         title: "AI Workforce",
@@ -82,7 +70,10 @@ export const NAVIGATION: { group: string; modules: Module[] }[] = [
         slug: "research",
         title: "Market Research",
         icon: Globe,
-        planned: { phase: 3, scope: ["Cited reports from authorized public sources"] },
+        planned: {
+          phase: 3,
+          scope: ["Cited reports from authorized public sources"],
+        },
       },
       {
         slug: "finance",
@@ -110,18 +101,7 @@ export const NAVIGATION: { group: string; modules: Module[] }[] = [
           ],
         },
       },
-      {
-        slug: "knowledge",
-        title: "Knowledge Base",
-        icon: BookOpen,
-        planned: {
-          phase: 2,
-          scope: [
-            "PDF, CSV, XLSX, DOCX, TXT and JSON uploads",
-            "Hybrid search with passage previews and source citations",
-          ],
-        },
-      },
+      { slug: "knowledge", title: "Knowledge Base", icon: BookOpen },
       {
         slug: "simulation",
         title: "Simulation Lab",

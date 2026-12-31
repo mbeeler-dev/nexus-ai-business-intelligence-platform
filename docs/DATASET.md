@@ -32,6 +32,15 @@ It covers December 1, 2024 to November 30, 2026. Of the customers, 2,500 bought 
 
 `tests/test_dataset.py` checks the sizes, the reproducibility and the link between late delivery and lost customers. `tests/test_metrics.py` checks that the alerts find the problems, and that the delivery and stock alerts stay quiet a year earlier.
 
+## Sample documents
+
+Ten short files in `backend/app/seed/documents/` cover policies, a supplier directory, service plans, a quality bulletin and a planning memo. All of them are fictional. Two exist to exercise the safeguards:
+
+- `executive-planning-memo.txt` is limited to administrators, so demo visitors can't find it.
+- `supplier-email-brightline.txt` contains planted instructions aimed at AI assistants, which the app flags and withholds from the model.
+
+`backend/app/services/evaluation.json` holds the search test: 28 questions with a known answer and 8 without. Passage size and the similarity cutoff were chosen with these same questions, so the scores are optimistic for other documents.
+
 ## Limits
 
 - Order lines are drawn independently, so there are no real "bought together" patterns.

@@ -1,6 +1,7 @@
 """Password hashing, session cookies, role checks and login throttling."""
 
 import time
+import uuid
 from collections import defaultdict, deque
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -9,7 +10,7 @@ from typing import Annotated
 import jwt
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
-from fastapi import Cookie, Depends, HTTPException, Response
+from fastapi import Cookie, Depends, HTTPException, Request, Response
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -39,7 +40,7 @@ def start_session(response: Response, user: User) -> None:
     settings = get_settings()
     lifetime = timedelta(hours=settings.session_hours)
     token = jwt.encode(
-        {"sub": str(user.id), "exp": datetime.now(UTC) + lifetime},
+        {"sub": str(user.id), "sid": uuid.uuid4().hex, "exp": datetime.now(UTC) + lifetime},
         settings.jwt_secret.get_secret_value(),
         algorithm="HS256",
     )
@@ -54,6 +55,7 @@ def start_session(response: Response, user: User) -> None:
 
 
 def current_user(
+    request: Request,
     db: Annotated[Session, Depends(get_db)],
     token: Annotated[str | None, Cookie(alias=COOKIE)] = None,
 ) -> User:
@@ -65,7 +67,7 @@ def current_user(
             token,
             get_settings().jwt_secret.get_secret_value(),
             algorithms=["HS256"],
-            options={"require": ["exp", "sub"]},
+            options={"require": ["exp", "sub", "sid"]},
         )
     except jwt.InvalidTokenError:
         raise unauthenticated from None
@@ -73,10 +75,16 @@ def current_user(
     user = db.get(User, int(claims["sub"]))
     if user is None or not user.is_active:
         raise unauthenticated
+    request.state.session_id = claims["sid"]
     return user
 
 
 CurrentUser = Annotated[User, Depends(current_user)]
+
+
+def roles_up_to(role: str) -> list[str]:
+    """The access levels a role can read."""
+    return [r.value for r in Role if _RANK[r] <= _RANK[Role(role)]]
 
 
 def require(minimum: Role) -> Callable[[User], User]:
@@ -92,13 +100,13 @@ def require(minimum: Role) -> Callable[[User], User]:
 _attempts: defaultdict[str, deque[float]] = defaultdict(deque)
 
 
-def throttle_login(email: str, limit: int = 10, window_seconds: int = 300) -> None:
+def throttle(key: str, message: str, limit: int, window_seconds: int = 300) -> None:
     now = time.monotonic()
-    for key in [k for k, seen in _attempts.items() if seen and now - seen[-1] > window_seconds]:
-        del _attempts[key]
-    seen = _attempts[email]
+    for old in [k for k, seen in _attempts.items() if seen and now - seen[-1] > window_seconds]:
+        del _attempts[old]
+    seen = _attempts[key]
     while seen and now - seen[0] > window_seconds:
         seen.popleft()
     if len(seen) >= limit:
-        raise HTTPException(429, "Too many sign-in attempts. Try again in a few minutes.")
+        raise HTTPException(429, message)
     seen.append(now)

@@ -6,7 +6,7 @@ from app.api.deps import DB, Viewer
 from app.config import get_settings
 from app.models import AuditLog, Organization, User
 from app.schemas import LoginIn, MeOut, OrganizationOut
-from app.security import COOKIE, start_session, throttle_login, verify_password
+from app.security import COOKIE, start_session, throttle, verify_password
 from app.seed.load import DEMO_EMAIL
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -32,7 +32,9 @@ def _sign_in(db: Session, user: User, response: Response, method: str) -> MeOut:
 
 @router.post("/login")
 def login(body: LoginIn, response: Response, db: DB) -> MeOut:
-    throttle_login(body.email)
+    throttle(
+        f"login:{body.email}", "Too many sign-in attempts. Try again in a few minutes.", limit=10
+    )
     user = db.scalar(select(User).where(User.email == body.email))
     valid = verify_password(body.password, user.password_hash if user else None)
     if user is None or not valid or not user.is_active:
