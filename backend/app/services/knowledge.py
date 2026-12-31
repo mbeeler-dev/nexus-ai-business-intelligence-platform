@@ -38,9 +38,13 @@ def add_document(
     min_role: str,
     uploaded_by: str,
     is_synthetic: bool = False,
+    url: str | None = None,
 ) -> Document:
     """Parse, embed and store a file. The caller commits."""
     kind, passages, details = parse(filename, data)
+    if url:
+        details["url"] = url
+        title = details.pop("page_title", None) or title
     joined = "\n".join(p.text for p in passages)
     content_hash = hashlib.sha256(" ".join(joined.lower().split()).encode()).hexdigest()
     same = (Document.org_id == org_id, Document.content_hash == content_hash)
@@ -78,6 +82,7 @@ _SEARCH = text("""
         select c.id, c.search, c.embedding <=> :vector as distance
         from chunks c join documents d on d.org_id = c.org_id and d.id = c.document_id
         where c.org_id = :org and d.min_role = any(:roles)
+          and (not :web_only or jsonb_exists(d.details, 'url'))
     ), asked as (
         select replace(plainto_tsquery('english', :question)::text, '&', '|')::tsquery as words
     ), by_meaning as (
@@ -89,6 +94,7 @@ _SEARCH = text("""
         order by place limit :candidates
     )
     select c.id, c.document_id, c.location, c.text, c.suspicious, d.title, d.kind,
+           d.details ->> 'url' as url,
            1 - a.distance as similarity, m.place as meaning_place, w.place as word_place,
            (case when :use_meaning then coalesce(1.0 / (60 + m.place), 0) else 0 end
             + case when :use_words then coalesce(1.0 / (60 + w.place), 0) else 0 end)::float8
@@ -113,6 +119,7 @@ def search(
     limit: int = 5,
     *,
     mode: SearchMode = "hybrid",
+    web_only: bool = False,
 ) -> list[PassageHit]:
     """The passages this role may read that best match the question, or none if nothing is close."""
     params: dict[str, Any] = {
@@ -121,6 +128,7 @@ def search(
         "roles": roles_up_to(role),
         "question": question,
         "candidates": CANDIDATES,
+        "web_only": web_only,
         "use_meaning": mode != "keyword",
         "use_words": mode != "semantic",
     }

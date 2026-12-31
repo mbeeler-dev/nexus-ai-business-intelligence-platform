@@ -1,4 +1,4 @@
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 
 import { useDataProfile } from "@/lib/api";
 import { addDays } from "@/lib/format";
@@ -16,8 +16,6 @@ export type Range = (typeof RANGES)[number]["value"];
 /** Dashboard filters live in the URL, so a view can be bookmarked or shared. */
 export function useFilters() {
   const params = useSearchParams();
-  const router = useRouter();
-  const pathname = usePathname();
   const history = useDataProfile().data?.history;
 
   const preset = RANGES.find((r) => r.value === params.get("range")) ?? RANGES[1];
@@ -28,9 +26,10 @@ export function useFilters() {
   else if (preset.days && end) start = addDays(end, 1 - preset.days);
 
   function update(changes: Record<string, string>) {
-    const next = new URLSearchParams(params);
+    // The address bar, not `params`: a second quick change must not undo the first.
+    const next = new URLSearchParams(window.location.search);
     for (const [key, value] of Object.entries(changes)) next.set(key, value);
-    router.replace(`${pathname}?${next}`, { scroll: false });
+    window.history.replaceState(null, "", `?${next}`);
   }
   return { range: preset.value, start, end, compare, history, update };
 }

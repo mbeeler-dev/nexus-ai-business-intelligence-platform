@@ -52,6 +52,8 @@ class Organization(Base):
     slug: Mapped[str] = mapped_column(String(80), unique=True)
     currency: Mapped[str] = mapped_column(String(3), default="USD")
     is_synthetic: Mapped[bool] = mapped_column(default=False)
+    # The emergency stop: while set, no agent run starts or continues and no approval executes.
+    agents_paused: Mapped[bool] = mapped_column(default=False, server_default="false")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -348,3 +350,114 @@ class Message(OrgRow):
     cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
     latency_ms: Mapped[int]
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AgentSetting(OrgRow):
+    """An administrator's changes to one agent. Agents without a row use the defaults."""
+
+    __tablename__ = "agent_settings"
+    __table_args__ = (
+        UniqueConstraint("org_id", "agent"),
+        CheckConstraint("max_retries between 0 and 3", name="max_retries"),
+        CheckConstraint("max_rounds between 1 and 12", name="max_rounds"),
+        CheckConstraint("token_budget between 1000 and 1000000", name="token_budget"),
+    )
+    agent: Mapped[str] = mapped_column(String(40))
+    enabled: Mapped[bool]
+    max_retries: Mapped[int]
+    max_rounds: Mapped[int]
+    token_budget: Mapped[int]
+    # NULL uses the server's default model.
+    model: Mapped[str | None] = mapped_column(String(120))
+
+
+class Run(OrgRow):
+    """One objective given to the agents."""
+
+    __tablename__ = "runs"
+    __table_args__ = (
+        UniqueConstraint("org_id", "id"),
+        CheckConstraint("kind in ('team','research')", name="kind"),
+        CheckConstraint(
+            "status in ('queued','running','completed','failed','cancelled')", name="status"
+        ),
+        Index(None, "org_id", "created_at"),
+    )
+    kind: Mapped[str] = mapped_column(String(20))
+    objective: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20), default="queued")
+    cancel_requested: Mapped[bool] = mapped_column(default=False)
+    # Same values as Conversation.owner_key: demo visitors only see their own runs.
+    owner_key: Mapped[str] = mapped_column(String(60))
+    requested_by: Mapped[str] = mapped_column(String(200))
+    # The agents read with this role, so only people with it or higher may see the results.
+    access_role: Mapped[str] = mapped_column(String(20))
+    mode: Mapped[str] = mapped_column(String(20))
+    answer: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AgentTask(OrgRow):
+    """One piece of work by one agent, kept as its permanent history."""
+
+    __tablename__ = "agent_tasks"
+    __table_args__ = (
+        same_org_fk("run_id", "runs", cascade=True),
+        CheckConstraint("status in ('running','completed','failed','cancelled')", name="status"),
+        Index(None, "org_id", "agent"),
+    )
+    run_id: Mapped[int] = mapped_column(index=True)
+    agent: Mapped[str] = mapped_column(String(40))
+    instruction: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20))
+    attempts: Mapped[int] = mapped_column(default=1)
+    output: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    error: Mapped[str | None] = mapped_column(Text)
+    model: Mapped[str | None] = mapped_column(String(120))
+    input_tokens: Mapped[int] = mapped_column(default=0)
+    output_tokens: Mapped[int] = mapped_column(default=0)
+    cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class RunEvent(OrgRow):
+    """What happened during a run, in order. The network view draws only these."""
+
+    __tablename__ = "run_events"
+    __table_args__ = (same_org_fk("run_id", "runs", cascade=True),)
+    run_id: Mapped[int] = mapped_column(index=True)
+    kind: Mapped[str] = mapped_column(String(20))
+    agent: Mapped[str] = mapped_column(String(40))
+    target: Mapped[str | None] = mapped_column(String(40))
+    text: Mapped[str] = mapped_column(Text)
+    # clock_timestamp, because now() is fixed for a whole transaction.
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class Approval(OrgRow):
+    """An action an agent proposed. Nothing happens until a person approves it, once."""
+
+    __tablename__ = "approvals"
+    __table_args__ = (
+        same_org_fk("run_id", "runs", cascade=True),
+        CheckConstraint("status in ('pending','approved','rejected','expired')", name="status"),
+        Index(None, "org_id", "status"),
+    )
+    run_id: Mapped[int] = mapped_column(index=True)
+    agent: Mapped[str] = mapped_column(String(40))
+    action: Mapped[str] = mapped_column(String(40))
+    # Exactly what will be executed. Shown in full to the person deciding.
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    decided_by: Mapped[str | None] = mapped_column(String(200))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    note: Mapped[str | None] = mapped_column(Text)
+    result: Mapped[str | None] = mapped_column(Text)

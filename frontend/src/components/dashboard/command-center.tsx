@@ -2,6 +2,7 @@
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
+import { AgentStatus } from "@/components/dashboard/agent-status";
 import { AskBar } from "@/components/dashboard/ask-bar";
 import { CategoryCard } from "@/components/dashboard/category-card";
 import { ChannelCard } from "@/components/dashboard/channel-card";
@@ -11,7 +12,6 @@ import { Insights } from "@/components/dashboard/insights";
 import { MetricStrip } from "@/components/dashboard/metric-strip";
 import { PerformanceCard } from "@/components/dashboard/performance-card";
 import { type Range, RANGES, useFilters } from "@/components/dashboard/use-filters";
-import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
 import { api, useDataProfile } from "@/lib/api";
@@ -121,13 +121,7 @@ export function CommandCenter() {
         </div>
       </div>
 
-      <Card className="px-5 py-4 text-sm text-muted-foreground">
-        <h2 className="font-semibold text-foreground">Agents, approvals and workflows</h2>
-        <p className="mt-1 max-w-[75ch]">
-          Not running yet. Agents and approvals arrive in phase 3 and workflows in phase 5. Their
-          status and time savings will appear here once there are real runs to count.
-        </p>
-      </Card>
+      <AgentStatus />
     </div>
   );
 }

@@ -40,7 +40,7 @@ def _month_period(year: int, month: int, length: int = 1) -> Period:
     return Period(start=start, end=date(index // 12, index % 12 + 1, 1) - timedelta(days=1))
 
 
-def _find_period(question: str, today: date) -> tuple[Period, str]:
+def find_period(question: str, today: date) -> tuple[Period, str]:
     """Return the period asked for and the question with that phrase removed."""
 
     def cut(match: re.Match[str]) -> str:
@@ -103,7 +103,7 @@ def _change_text(metric: Metric, compared: Period | None) -> str:
 def answer(db: Session, org_id: int, question: str) -> AnswerOut:
     available = metrics.history(db, org_id)
     asked = question.lower()
-    wanted, rest = _find_period(asked, available.end)
+    wanted, rest = find_period(asked, available.end)
     # A number or a second period left over means part of the question was not understood.
     if _UNSUPPORTED.search(rest) or re.search(r"\d|\b(last|this|past|month|quarter|year)\b", rest):
         return _declined(

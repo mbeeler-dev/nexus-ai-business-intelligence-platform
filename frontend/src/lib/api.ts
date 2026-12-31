@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 
-import type { AssistantStatus, DataProfile, Me } from "./types";
+import type { Approval, AssistantStatus, DataProfile, Me, RunDetail, Workforce } from "./types";
 
 export class ApiError extends Error {
   constructor(
@@ -55,4 +55,24 @@ export const useAssistantStatus = () =>
   useQuery({
     queryKey: ["assistant-status"],
     queryFn: () => api<AssistantStatus>("/assistant/status"),
+  });
+
+export const useWorkforce = () =>
+  useQuery({ queryKey: ["agents"], queryFn: () => api<Workforce>("/agents") });
+
+export const useApprovals = () =>
+  useQuery({
+    queryKey: ["approvals"],
+    queryFn: () => api<Approval[]>("/approvals"),
+    // Other people's runs and decisions change this list.
+    refetchInterval: 15_000,
+  });
+
+/** Follows a run while it works, then stops asking. */
+export const useRun = (id: number | null) =>
+  useQuery({
+    queryKey: ["run", id],
+    queryFn: () => api<RunDetail>(`/runs/${id}`),
+    enabled: id !== null,
+    refetchInterval: (query) => (query.state.data?.run.finished_at ? false : 700),
   });

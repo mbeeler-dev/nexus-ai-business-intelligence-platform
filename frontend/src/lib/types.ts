@@ -222,26 +222,29 @@ export interface Source {
   title: string;
   detail: string;
   document_id: number | null;
+  url: string | null;
   text: string | null;
   figures: Figure[];
+}
+
+export interface AssistantAnswer {
+  statements: { kind: StatementKind; text: string; sources: string[] }[];
+  sources: Source[];
+  tools: {
+    name: string;
+    arguments: Record<string, unknown>;
+    ok: boolean;
+    ms: number;
+  }[];
+  note: string | null;
+  error: string | null;
 }
 
 export interface AssistantMessage {
   id: number;
   conversation_id: number;
   question: string;
-  answer: {
-    statements: { kind: StatementKind; text: string; sources: string[] }[];
-    sources: Source[];
-    tools: {
-      name: string;
-      arguments: Record<string, unknown>;
-      ok: boolean;
-      ms: number;
-    }[];
-    note: string | null;
-    error: string | null;
-  };
+  answer: AssistantAnswer;
   mode: "deterministic" | "live";
   model: string | null;
   input_tokens: number | null;
@@ -262,4 +265,126 @@ export interface AssistantStatus {
   provider: string | null;
   model: string | null;
   note: string;
+}
+
+export type Action = "log_decision" | "send_email";
+export type RunStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
+export type RunKind = "team" | "research";
+
+export interface AgentSettings {
+  enabled: boolean;
+  max_retries: number;
+  max_rounds: number;
+  token_budget: number;
+  model: string | null;
+}
+
+export interface Agent {
+  key: string;
+  title: string;
+  role: string;
+  tools: { name: string; description: string }[];
+  actions: Action[];
+  input_schema: object;
+  output_schema: object;
+  settings: AgentSettings;
+  working: boolean;
+  stats: {
+    completed: number;
+    failed: number;
+    retried: number;
+    average_seconds: number | null;
+    tokens: number;
+    cost_usd: number | null;
+    verified_statements: number;
+    checked_statements: number;
+  };
+}
+
+export interface Workforce {
+  paused: boolean;
+  mode: "deterministic" | "live";
+  model: string | null;
+  agents: Agent[];
+}
+
+export interface Run {
+  id: number;
+  kind: RunKind;
+  objective: string;
+  status: RunStatus;
+  cancel_requested: boolean;
+  requested_by: string;
+  mode: "deterministic" | "live";
+  answer: AssistantAnswer | null;
+  error: string | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface RunEvent {
+  id: number;
+  kind:
+    | "started"
+    | "finished"
+    | "failed"
+    | "retried"
+    | "tool"
+    | "assigned"
+    | "handed"
+    | "proposed"
+    | "blocked";
+  agent: string;
+  target: string | null;
+  text: string;
+  created_at: string;
+}
+
+export interface AgentTask {
+  id: number;
+  agent: string;
+  instruction: string;
+  status: RunStatus;
+  attempts: number;
+  output:
+    | (AssistantAnswer & {
+        assignments: { agent: string; instruction: string }[];
+        flags: { statement: number; reason: string }[];
+      })
+    | null;
+  error: string | null;
+  model: string | null;
+  input_tokens: number;
+  output_tokens: number;
+  cost_usd: number | null;
+  started_at: string;
+  finished_at: string | null;
+}
+
+export interface Approval {
+  id: number;
+  run_id: number;
+  agent: string;
+  action: Action;
+  payload: { action: Action; title: string; text: string; recipient: string };
+  status: "pending" | "approved" | "rejected" | "expired";
+  created_at: string;
+  expires_at: string;
+  decided_by: string | null;
+  decided_at: string | null;
+  note: string | null;
+  result: string | null;
+}
+
+export interface RunDetail {
+  run: Run;
+  tasks: AgentTask[];
+  events: RunEvent[];
+  approvals: Approval[];
+}
+
+export interface ResearchSources {
+  allowed_hosts: string[];
+  sources: KnowledgeDocument[];
 }

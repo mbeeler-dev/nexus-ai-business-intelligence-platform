@@ -24,7 +24,7 @@ router = APIRouter(prefix="/knowledge", tags=["knowledge"])
 log = structlog.get_logger()
 
 
-def _documents(db: DB, user: Viewer, *filters: Any) -> Any:
+def documents_for(db: DB, user: Viewer, *filters: Any) -> Any:
     """Documents this user may read, with their passage counts."""
     return db.execute(
         select(
@@ -41,8 +41,8 @@ def _documents(db: DB, user: Viewer, *filters: Any) -> Any:
     ).all()
 
 
-def _document(db: DB, user: Viewer, document_id: int) -> DocumentOut:
-    rows = _documents(db, user, Document.id == document_id)
+def document_for(db: DB, user: Viewer, document_id: int) -> DocumentOut:
+    rows = documents_for(db, user, Document.id == document_id)
     if not rows:
         # The same reply for "missing" and "not allowed", so ids reveal nothing.
         raise HTTPException(404, "Document not found.")
@@ -51,7 +51,7 @@ def _document(db: DB, user: Viewer, document_id: int) -> DocumentOut:
 
 @router.get("/documents", response_model=list[DocumentOut])
 def list_documents(user: Viewer, db: DB) -> Any:
-    return _documents(db, user)
+    return documents_for(db, user)
 
 
 @router.post("/documents", status_code=201)
@@ -91,12 +91,12 @@ def upload_document(
         )
     )
     db.commit()
-    return _document(db, user, document.id)
+    return document_for(db, user, document.id)
 
 
 @router.get("/documents/{document_id}")
 def read_document(document_id: int, user: Viewer, db: DB) -> DocumentDetailOut:
-    document = _document(db, user, document_id)
+    document = document_for(db, user, document_id)
     chunks = db.scalars(
         select(Chunk)
         .where(Chunk.org_id == user.org_id, Chunk.document_id == document_id)
@@ -109,7 +109,7 @@ def read_document(document_id: int, user: Viewer, db: DB) -> DocumentDetailOut:
 
 @router.delete("/documents/{document_id}", status_code=204, response_class=Response)
 def delete_document(document_id: int, user: Admin, db: DB) -> None:
-    found = _document(db, user, document_id)
+    found = document_for(db, user, document_id)
     db.delete(db.get_one(Document, document_id))
     db.add(
         AuditLog(

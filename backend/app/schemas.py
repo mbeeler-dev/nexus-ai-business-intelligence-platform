@@ -1,9 +1,10 @@
 """API contracts. frontend/src/lib/types.ts mirrors this file."""
 
+import re
 from datetime import date, datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 Unit = Literal["currency", "percent", "number", "ratio", "days"]
 Comparison = Literal["year", "previous"]
@@ -239,6 +240,8 @@ class PassageHit(PassageOut):
     title: str
     kind: str
     similarity: float
+    # Set for pages the Research agent may cite.
+    url: str | None
     # Rank in each list before merging. None means that search did not find the passage.
     meaning_place: int | None
     word_place: int | None
@@ -297,6 +300,7 @@ class Source(BaseModel):
     title: str
     detail: str
     document_id: int | None = None
+    url: str | None = None
     text: str | None = None
     figures: list[Figure] = []
 
@@ -355,3 +359,186 @@ class AssistantStatus(BaseModel):
 
 class HealthOut(BaseModel):
     status: Literal["ok"] = Field(default="ok")
+
+
+# --- Agents -------------------------------------------------------------------------------
+
+Action = Literal["log_decision", "send_email"]
+RunStatus = Literal["queued", "running", "completed", "failed", "cancelled"]
+Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=2000)]
+Objective = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=1000)]
+
+
+class Assignment(BaseModel):
+    agent: str
+    instruction: Text
+
+
+class Proposal(BaseModel):
+    """An action an agent wants a person to approve."""
+
+    model_config = ConfigDict(extra="forbid")
+    action: Action
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=200)]
+    text: Text
+    # Only for email.
+    recipient: str
+
+    @model_validator(mode="after")
+    def check_recipient(self) -> Self:
+        if self.action == "send_email":
+            if not re.fullmatch(r"[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+", self.recipient):
+                raise ValueError("An email needs one valid recipient.")
+        elif self.recipient:
+            raise ValueError("Only an email has a recipient.")
+        return self
+
+
+class Flag(BaseModel):
+    """A statement the QA agent did not accept, by its number in the findings."""
+
+    statement: int
+    reason: str
+
+
+class AgentOutput(AssistantAnswer):
+    assignments: list[Assignment] = []
+    proposals: list[dict[str, Any]] = []
+    flags: list[Flag] = []
+
+
+class AgentStats(BaseModel):
+    """Computed from the stored tasks this user may see."""
+
+    completed: int = 0
+    failed: int = 0
+    retried: int = 0
+    average_seconds: float | None = None
+    tokens: int = 0
+    # None when any task used a model with no known price.
+    cost_usd: float | None = 0
+    # Facts and calculations whose figures were found in their sources, of all that were made.
+    verified_statements: int = 0
+    checked_statements: int = 0
+
+
+class AgentSettingsIn(BaseModel):
+    enabled: bool
+    max_retries: int = Field(ge=0, le=3)
+    max_rounds: int = Field(ge=1, le=12)
+    token_budget: int = Field(ge=1_000, le=1_000_000)
+    model: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] | None = None
+
+
+class AgentToolOut(BaseModel):
+    name: str
+    description: str
+
+
+class AgentOut(BaseModel):
+    key: str
+    title: str
+    role: str
+    tools: list[AgentToolOut]
+    actions: list[Action]
+    input_schema: dict[str, Any]
+    output_schema: dict[str, Any]
+    settings: AgentSettingsIn
+    working: bool
+    stats: AgentStats
+
+
+class WorkforceOut(BaseModel):
+    paused: bool
+    mode: Literal["deterministic", "live"]
+    model: str | None
+    agents: list[AgentOut]
+
+
+class PauseIn(BaseModel):
+    paused: bool
+
+
+class RunIn(BaseModel):
+    kind: Literal["team", "research"] = "team"
+    objective: Objective
+
+
+class RunOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    kind: Literal["team", "research"]
+    objective: str
+    status: RunStatus
+    cancel_requested: bool
+    requested_by: str
+    mode: Literal["deterministic", "live"]
+    answer: AssistantAnswer | None
+    error: str | None
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+
+
+class TaskOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    agent: str
+    instruction: str
+    status: RunStatus
+    attempts: int
+    output: AgentOutput | None
+    error: str | None
+    model: str | None
+    input_tokens: int
+    output_tokens: int
+    cost_usd: float | None
+    started_at: datetime
+    finished_at: datetime | None
+
+
+class EventOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    kind: str
+    agent: str
+    target: str | None
+    text: str
+    created_at: datetime
+
+
+class ApprovalOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    run_id: int
+    agent: str
+    action: Action
+    payload: Proposal
+    status: Literal["pending", "approved", "rejected", "expired"]
+    created_at: datetime
+    expires_at: datetime
+    decided_by: str | None
+    decided_at: datetime | None
+    note: str | None
+    result: str | None
+
+
+class RunDetailOut(BaseModel):
+    run: RunOut
+    tasks: list[TaskOut]
+    events: list[EventOut]
+    approvals: list[ApprovalOut]
+
+
+class ApprovalIn(BaseModel):
+    approve: bool
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)] = ""
+
+
+class WebSourceIn(BaseModel):
+    url: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
+
+
+class ResearchSourcesOut(BaseModel):
+    allowed_hosts: list[str]
+    sources: list[DocumentOut]

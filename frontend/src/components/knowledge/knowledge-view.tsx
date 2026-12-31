@@ -47,7 +47,7 @@ function UploadForm({ role }: { role: Role }) {
     <Card>
       <CardHeader
         title="Add a document"
-        description="PDF, DOCX, XLSX, CSV, TXT or JSON, up to 10 MB. Scanned pages without text can't be read."
+        description="PDF, DOCX, XLSX, CSV, TXT, JSON or HTML, up to 10 MB. Scanned pages without text can't be read."
       />
       <form
         className="grid items-end gap-4 border-t px-5 py-4 md:grid-cols-[1.3fr_1fr_1fr_auto]"
@@ -63,7 +63,7 @@ function UploadForm({ role }: { role: Role }) {
             name="file"
             type="file"
             required
-            accept=".pdf,.docx,.xlsx,.csv,.txt,.json"
+            accept=".pdf,.docx,.xlsx,.csv,.txt,.json,.html"
             className="mt-1.5 py-2 file:mr-3 file:font-medium file:text-primary-text"
           />
         </label>
@@ -130,7 +130,8 @@ function SearchCard({ onOpen }: { onOpen: (id: number) => void }) {
           minLength={2}
           maxLength={500}
         />
-        <Button type="submit" variant="outline" disabled={search.isPending}>
+        {/* Stays enabled: a new question replaces one that is still running. */}
+        <Button type="submit" variant="outline">
           <Search /> Search
         </Button>
       </form>

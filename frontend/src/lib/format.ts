@@ -62,3 +62,14 @@ export function addDays(iso: string, days: number) {
   date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
 }
+
+// Timestamps are moments, so these two use the reader's own timezone.
+const moment = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+});
+export const formatMoment = (iso: string) => moment.format(new Date(iso));
+export const formatCost = (usd: number | null) =>
+  usd === null ? "Unknown" : usd === 0 ? "$0" : `$${usd.toFixed(4)}`;

@@ -1,6 +1,6 @@
 # Architecture
 
-## Phases 1 and 2, as built
+## Phases 1 to 3, as built
 
 ```mermaid
 flowchart LR
@@ -15,16 +15,22 @@ flowchart LR
     R --> Q[ask]
     R --> K[knowledge]
     R --> C[assistant]
+    R --> W[Agent runs]
+    R --> AP[approvals]
     C --> T[Read-only tools]
+    W --> T
+    W -->|proposes| AP
     T --> M
     T --> F
     T --> I
     T --> K
+    T --> O[operations]
     F --> M
     I --> M
     Q --> M
   end
   C <-->|only if configured| L[Claude, OpenAI-compatible or Ollama]
+  W <-->|only if configured| L
   K --> E[Local embedding model]
   K --> P
   M --> P[(PostgreSQL and pgvector)]
@@ -36,10 +42,11 @@ flowchart LR
 | `backend/app/models.py` | Schema. Every business table has `org_id`. |
 | `backend/app/schemas.py` | API contracts, mirrored in `frontend/src/lib/types.ts`. |
 | `backend/app/services/` | Calculations. No HTTP code. |
-| `backend/app/ai/` | Provider adapters, tools, answer checks and the assistant loop. |
+| `backend/app/ai/` | Provider adapters, tools, answer checks, the assistant loop, agent definitions and the agent graph. |
 | `backend/app/api/` | Routes: check access, call a service. |
 | `backend/app/seed/` | Data generator and loader. |
 | `frontend/src/components/dashboard/` | Command Center. |
+| `frontend/src/components/workforce/` | Agent network, reports and agent settings. |
 | `frontend/src/components/ui/` | Design system. |
 
 ## Decisions
@@ -70,13 +77,27 @@ flowchart LR
 
 **Demo visitors stay separate.** They share one account, so their conversations are tied to the browser session, and they never reach a paid model.
 
+**An agent run is a LangGraph graph.** Its steps are plan, specialists in parallel, quality review, report, and governance. Every step is written to PostgreSQL as it happens, and the network view draws only those events. The app stores short summaries and tool names, never a model's private reasoning.
+
+**Limits sit outside the model.** Each agent has a fixed tool list, and the toolbox refuses anything else, whatever the model asks for. Retries, tool rounds and token budgets are checked in code before each model call, so one call can overshoot its budget but the next one won't start.
+
+**Agents propose, people act.** No agent has a tool that changes anything. A proposal must pass fixed policy, then the Governance agent, then an administrator. Anything but a clear yes from Governance is a no. Approving locks the request and carries the action out in the same transaction, so it can happen only once. Requests expire after 72 hours. Runs by viewers and demo visitors can't request actions.
+
+**Results keep the access level of the person who asked.** A run started by an administrator may quote documents that an analyst can't read, so analysts don't see that run.
+
+**Quality Assurance can only lower trust.** Findings it flags are relabelled "Not verified". It can't upgrade one.
+
+**Research pages come from a list of sites.** An analyst adds an address, and the API fetches it only over HTTPS from an exact host on the list, checking every redirect. Agents search the saved copies and never open addresses themselves, so a page can't send them somewhere else.
+
+**Runs use threads in the API process.** Two run at once and the rest wait. A restart marks unfinished runs as failed. Running several API processes needs a shared queue, planned with Redis in phase 5.
+
 ## Phase plan
 
 | Phase | Adds | Main design point |
 | --- | --- | --- |
 | 1. Platform (done) | Schema, dataset, metrics, dashboard, sign-in | |
 | 2. Assistant and knowledge (done) | Claude, OpenAI-compatible and Ollama providers, document upload, search with citations | Models call the phase 1 services as tools. Documents are untrusted data. |
-| 3. Workforce | Nine agents in LangGraph, live network view, approvals, Market Research | Tool limits are enforced in code outside the model. |
+| 3. Workforce (done) | Nine agents in LangGraph, live network view, approvals, Market Research | Tool limits are enforced in code outside the model. |
 | 4. Prediction and simulation | Churn, lead scoring, segments, anomalies, Monte Carlo, plus Marketing, Sales and Financial Intelligence | Time-based validation against baselines, with versioned models. |
 | 5. Automation | Workflow builder, scheduling, connectors | Idempotent steps. External actions need an approval record. Adds Redis. |
 | 6. Trust and release | AI Observatory, regression set, hardening, deployment | Unmeasurable quality gets a label, not a percentage. |
@@ -95,4 +116,4 @@ flowchart TB
   L --> OB[AI Observatory]
 ```
 
-The second diagram is the target for phases 3 to 6. Only the services at its center exist today.
+The second diagram is the target for phase 6. Everything exists today except integrations and the AI Observatory.

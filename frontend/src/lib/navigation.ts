@@ -30,19 +30,7 @@ export const NAVIGATION: { group: string; modules: Module[] }[] = [
     modules: [
       { slug: "", title: "Command Center", icon: Gauge },
       { slug: "assistant", title: "NEXUS Assistant", icon: MessagesSquare },
-      {
-        slug: "workforce",
-        title: "AI Workforce",
-        icon: Bot,
-        planned: {
-          phase: 3,
-          scope: [
-            "Nine agents with restricted tools, budgets and retry limits",
-            "A live network of real execution events",
-            "Task history, token use and cost per agent",
-          ],
-        },
-      },
+      { slug: "workforce", title: "AI Workforce", icon: Bot },
     ],
   },
   {
@@ -66,15 +54,7 @@ export const NAVIGATION: { group: string; modules: Module[] }[] = [
           scope: ["Wholesale lead pipeline", "Conversion probability with explained drivers"],
         },
       },
-      {
-        slug: "research",
-        title: "Market Research",
-        icon: Globe,
-        planned: {
-          phase: 3,
-          scope: ["Cited reports from authorized public sources"],
-        },
-      },
+      { slug: "research", title: "Market Research", icon: Globe },
       {
         slug: "finance",
         title: "Financial Intelligence",
@@ -119,18 +99,7 @@ export const NAVIGATION: { group: string; modules: Module[] }[] = [
   {
     group: "Govern",
     modules: [
-      {
-        slug: "approvals",
-        title: "Approval Center",
-        icon: CircleCheckBig,
-        planned: {
-          phase: 3,
-          scope: [
-            "Human sign-off before anything is sent, published or spent",
-            "Expiring requests",
-          ],
-        },
-      },
+      { slug: "approvals", title: "Approval Center", icon: CircleCheckBig },
       {
         slug: "observatory",
         title: "AI Observatory",

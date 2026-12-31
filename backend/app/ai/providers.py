@@ -232,24 +232,13 @@ class OpenAIChat:
         return self._send()
 
     def _send(self) -> Turn:
-        message = self._create(
-            tools=[
-                {
-                    "type": "function",
-                    "function": {
-                        "name": t.name,
-                        "description": t.description,
-                        "parameters": t.parameters,
-                    },
-                }
-                for t in self._request.tools
-            ]
-        )
-        if message.tool_calls:
-            return Turn("", [self._parse(call) for call in message.tool_calls])
-        # Many compatible servers can't combine tools with a fixed output format, so the
-        # answer is asked for in that format once the tool calls are over.
-        self._messages.append({"role": "user", "content": "Now give that answer as JSON."})
+        if self._request.tools:
+            message = self._create(tools=self._tools())
+            if message.tool_calls:
+                return Turn("", [self._parse(call) for call in message.tool_calls])
+            # Many compatible servers can't combine tools with a fixed output format, so the
+            # answer is asked for in that format once the tool calls are over.
+            self._messages.append({"role": "user", "content": "Now give that answer as JSON."})
         answer = self._create(
             response_format={
                 "type": "json_schema",
@@ -257,6 +246,19 @@ class OpenAIChat:
             }
         )
         return Turn(answer.content or "", [])
+
+    def _tools(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "type": "function",
+                "function": {
+                    "name": t.name,
+                    "description": t.description,
+                    "parameters": t.parameters,
+                },
+            }
+            for t in self._request.tools
+        ]
 
     def _create(self, **options: Any) -> Any:
         reply = _call(
@@ -297,13 +299,13 @@ class OpenAICompatible:
 
 
 @lru_cache
-def get_provider() -> Provider | None:
-    """The configured provider, or None when the assistant runs without a model."""
+def get_provider(model: str | None = None) -> Provider | None:
+    """The configured provider, or None when NEXUS runs without a model."""
     settings = get_settings()
     key = settings.ai_api_key.get_secret_value() if settings.ai_api_key else None
     if settings.ai_provider == "anthropic":
         return Claude(
-            settings.ai_model or DEFAULT_CLAUDE,
+            model or settings.ai_model or DEFAULT_CLAUDE,
             anthropic.Anthropic(
                 api_key=key, base_url=settings.ai_base_url or None, timeout=TIMEOUT_SECONDS
             ),
@@ -312,7 +314,7 @@ def get_provider() -> Provider | None:
         local = settings.ai_provider == "ollama"
         return OpenAICompatible(
             "Ollama" if local else "OpenAI-compatible API",
-            settings.ai_model or "",
+            model or settings.ai_model or "",
             openai.OpenAI(
                 api_key=key or "ollama",
                 base_url=settings.ai_base_url or (OLLAMA_URL if local else None),

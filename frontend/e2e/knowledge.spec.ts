@@ -1,8 +1,6 @@
-import { readFileSync } from "node:fs";
-
 import { expect, test } from "@playwright/test";
 
-import { openDemo } from "./helpers";
+import { openAsOwner, openDemo } from "./helpers";
 
 test("the assistant quotes a document and the citation opens it", async ({ page }) => {
   await openDemo(page);
@@ -61,12 +59,7 @@ test("search shows passages, flags planted instructions and declines nonsense", 
 });
 
 test("an owner can upload, read and delete a document", async ({ page }) => {
-  const env = readFileSync("../.env", "utf8");
-  const setting = (name: string) => env.match(new RegExp(`^${name}=(.*)$`, "m"))?.[1];
-  await page.goto("/login");
-  await page.getByLabel("Email").fill(setting("NEXUS_ADMIN_EMAIL") ?? "owner@apex.example");
-  await page.getByLabel("Password").fill(setting("NEXUS_ADMIN_PASSWORD") ?? "");
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await openAsOwner(page);
   await page.getByRole("link", { name: "Knowledge Base" }).click();
   await expect(page.getByTestId("documents")).toContainText("Executive planning memo");
 

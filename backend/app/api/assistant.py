@@ -22,12 +22,12 @@ router = APIRouter(prefix="/assistant", tags=["assistant"])
 HISTORY = 6
 
 
-def _provider_for(user: Viewer) -> Provider | None:
+def provider_for(user: Viewer) -> Provider | None:
     # Demo visitors are anonymous, so they can't spend the owner's model budget.
     return get_provider() if user.password_hash else None
 
 
-def _owner_key(request: Request, user: Viewer) -> str:
+def owner_key(request: Request, user: Viewer) -> str:
     return f"user:{user.id}" if user.password_hash else f"session:{request.state.session_id}"
 
 
@@ -47,7 +47,7 @@ def _conversation(db: DB, user: Viewer, owner_key: str, conversation_id: int) ->
 @router.get("/status")
 def status(user: Viewer) -> AssistantStatus:
     """Which mode answers this user. "live" means configured, not that a call has succeeded."""
-    provider = _provider_for(user)
+    provider = provider_for(user)
     if provider:
         return AssistantStatus(
             mode="live",
@@ -74,7 +74,7 @@ def list_conversations(request: Request, user: Viewer, db: DB) -> Sequence[Conve
         select(Conversation)
         .where(
             Conversation.org_id == user.org_id,
-            Conversation.owner_key == _owner_key(request, user),
+            Conversation.owner_key == owner_key(request, user),
         )
         .order_by(Conversation.updated_at.desc())
         .limit(50)
@@ -85,7 +85,7 @@ def list_conversations(request: Request, user: Viewer, db: DB) -> Sequence[Conve
 def read_conversation(
     conversation_id: int, request: Request, user: Viewer, db: DB
 ) -> Sequence[Message]:
-    found = _conversation(db, user, _owner_key(request, user), conversation_id)
+    found = _conversation(db, user, owner_key(request, user), conversation_id)
     return db.scalars(
         select(Message)
         .where(Message.org_id == user.org_id, Message.conversation_id == found.id)
@@ -95,18 +95,18 @@ def read_conversation(
 
 @router.delete("/conversations/{conversation_id}", status_code=204, response_class=Response)
 def delete_conversation(conversation_id: int, request: Request, user: Viewer, db: DB) -> None:
-    db.delete(_conversation(db, user, _owner_key(request, user), conversation_id))
+    db.delete(_conversation(db, user, owner_key(request, user), conversation_id))
     db.commit()
 
 
 @router.post("/messages", status_code=201, response_model=MessageOut)
 def ask(body: AssistantIn, request: Request, user: Viewer, db: DB) -> Message:
-    owner_key = _owner_key(request, user)
-    throttle(f"ask:{owner_key}", "That's a lot of questions. Try again in a minute.", limit=30)
+    key = owner_key(request, user)
+    throttle(f"ask:{key}", "That's a lot of questions. Try again in a minute.", limit=30)
     conversation = None
     history: list[tuple[str, str]] = []
     if body.conversation_id is not None:
-        conversation = _conversation(db, user, owner_key, body.conversation_id)
+        conversation = _conversation(db, user, key, body.conversation_id)
         earlier = db.scalars(
             select(Message)
             .where(Message.org_id == user.org_id, Message.conversation_id == conversation.id)
@@ -118,7 +118,7 @@ def ask(body: AssistantIn, request: Request, user: Viewer, db: DB) -> Message:
             for m in reversed(earlier)
         ]
 
-    provider = _provider_for(user)
+    provider = provider_for(user)
     started = time.perf_counter()
     if provider:
         reply = answer_live(db, user, body.question, history, provider)
@@ -127,9 +127,7 @@ def ask(body: AssistantIn, request: Request, user: Viewer, db: DB) -> Message:
     latency = round((time.perf_counter() - started) * 1000)
 
     if conversation is None:
-        conversation = Conversation(
-            org_id=user.org_id, owner_key=owner_key, title=body.question[:120]
-        )
+        conversation = Conversation(org_id=user.org_id, owner_key=key, title=body.question[:120])
         db.add(conversation)
         db.flush()
     conversation.updated_at = func.now()

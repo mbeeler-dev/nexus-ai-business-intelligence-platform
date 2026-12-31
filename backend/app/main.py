@@ -1,14 +1,16 @@
 import logging
 import time
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 
 import structlog
 from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
-from app.api import assistant, auth, dashboard, knowledge, organization
+from app.ai import workforce
+from app.api import agents, assistant, auth, dashboard, knowledge, organization, research
 from app.api.deps import DB
 from app.config import get_settings
 from app.schemas import HealthOut
@@ -31,9 +33,18 @@ structlog.configure(
 )
 log = structlog.get_logger()
 
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    workforce.fail_interrupted()
+    yield
+    workforce.shut_down()
+
+
 app = FastAPI(
     title="NEXUS AI API",
-    version="0.2.0",
+    version="0.3.0",
+    lifespan=lifespan,
     docs_url="/api/docs",
     openapi_url="/api/openapi.json",
     redoc_url=None,
@@ -98,6 +109,8 @@ api.include_router(dashboard.router)
 api.include_router(organization.router)
 api.include_router(knowledge.router)
 api.include_router(assistant.router)
+api.include_router(agents.router)
+api.include_router(research.router)
 
 
 @api.get("/health", tags=["health"])

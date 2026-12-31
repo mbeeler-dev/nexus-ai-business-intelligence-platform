@@ -2,7 +2,7 @@ from datetime import date
 
 import pytest
 
-from app.services.ask import _find_period
+from app.services.ask import find_period
 
 TODAY = date(2026, 11, 30)
 
@@ -22,7 +22,7 @@ TODAY = date(2026, 11, 30)
     ],
 )
 def test_periods(question, start, end):
-    period, _ = _find_period(question, TODAY)
+    period, _ = find_period(question, TODAY)
     assert (str(period.start), str(period.end)) == (start, end)
 
 

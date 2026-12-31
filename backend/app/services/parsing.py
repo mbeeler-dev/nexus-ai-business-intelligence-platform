@@ -6,6 +6,7 @@ import json
 import re
 import zipfile
 from collections.abc import Iterator
+from html.parser import HTMLParser
 from itertools import chain, islice
 from typing import Any, NamedTuple
 
@@ -24,7 +25,7 @@ MAX_PASSAGES = 2000
 ENOUGH_TOKENS = 40
 PASSAGE_TOKENS = 200
 MAX_PASSAGE_CHARS = 2000
-KINDS = ("pdf", "csv", "xlsx", "docx", "txt", "json")
+KINDS = ("pdf", "csv", "xlsx", "docx", "txt", "json", "html")
 
 _SUSPICIOUS = re.compile(
     r"\b(ignore|disregard|forget|override)\b.{0,40}\b(instructions?|prompts?|rules|guidelines)\b"
@@ -167,7 +168,70 @@ def _xlsx(data: bytes) -> tuple[Iterator[Unit], dict[str, Any]]:
     ), {"sheets": len(book.worksheets)}
 
 
-_PARSERS = {"txt": _txt, "csv": _csv, "json": _json, "pdf": _pdf, "docx": _docx, "xlsx": _xlsx}
+class _Page(HTMLParser):
+    """Collects the readable text of a web page, by heading."""
+
+    SKIP = {"script", "style", "nav", "header", "footer", "aside", "noscript", "svg", "form"}
+    BLOCK = {"p", "div", "li", "tr", "section", "article", "table", "br", "blockquote", "dd", "dt"}
+    HEADINGS = {"h1", "h2", "h3"}
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.title = ""
+        self.sections: list[tuple[str, list[str]]] = [("Page", [])]
+        self._tag = ""
+        self._skipping: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in self.SKIP:
+            self._skipping.append(tag)
+        elif tag in self.HEADINGS and not self._skipping:
+            self.sections.append(("", []))
+        elif tag in self.BLOCK:
+            self.sections[-1][1].append("\n\n")
+        elif tag in ("td", "th"):
+            self.sections[-1][1].append(" ")
+        if tag in self.HEADINGS or tag == "title":
+            self._tag = tag
+
+    def handle_endtag(self, tag: str) -> None:
+        # Unclosed inner tags are dropped with the one that contains them.
+        if tag in self._skipping:
+            del self._skipping[self._skipping.index(tag) :]
+        if tag == self._tag:
+            self._tag = ""
+
+    def handle_data(self, data: str) -> None:
+        if self._skipping:
+            return
+        name, text = self.sections[-1]
+        if self._tag == "title":
+            self.title += data
+        elif self._tag:
+            self.sections[-1] = (name + data, text)
+        else:
+            text.append(data)
+
+
+def _html(data: bytes) -> tuple[Iterator[Unit], dict[str, Any]]:
+    page = _Page()
+    page.feed(_decode(data))
+    return (
+        unit
+        for name, text in page.sections
+        for unit in _paragraphs(" ".join(name.split()) or "Page", "".join(text))
+    ), {"page_title": " ".join(page.title.split())[:200] or None}
+
+
+_PARSERS = {
+    "txt": _txt,
+    "csv": _csv,
+    "json": _json,
+    "pdf": _pdf,
+    "docx": _docx,
+    "xlsx": _xlsx,
+    "html": _html,
+}
 
 
 def _split_long(unit: Unit) -> Iterator[tuple[Unit, int]]:

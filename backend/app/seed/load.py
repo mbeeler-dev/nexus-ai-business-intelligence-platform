@@ -74,6 +74,11 @@ def load(db: Session, *, reset: bool = False) -> bool:
     if existing:
         # Children first: the same-organization keys do not cascade.
         tables: list[type[m.OrgRow]] = [
+            m.Approval,
+            m.RunEvent,
+            m.AgentTask,
+            m.Run,
+            m.AgentSetting,
             m.Message,
             m.Conversation,
             m.Chunk,

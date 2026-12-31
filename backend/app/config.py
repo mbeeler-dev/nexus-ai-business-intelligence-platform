@@ -27,6 +27,13 @@ class Settings(BaseSettings):
     # Without a key, the Anthropic SDK finds its own credentials (ANTHROPIC_API_KEY, `ant` login).
     ai_api_key: SecretStr | None = None
     ai_base_url: str | None = None
+    # Websites the Research agent's pages may come from. Exact host names, over HTTPS only.
+    research_hosts: list[str] = [
+        "en.wikipedia.org",
+        "www.census.gov",
+        "www.nhtsa.gov",
+        "www.federalreserve.gov",
+    ]
     model_dir: Path = Path(__file__).resolve().parents[1] / ".models"
 
     @model_validator(mode="after")
