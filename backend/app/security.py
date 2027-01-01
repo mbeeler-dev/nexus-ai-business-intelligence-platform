@@ -6,7 +6,7 @@ from collections import defaultdict, deque
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
-from typing import Annotated
+from typing import Annotated, Any
 
 import jwt
 import redis
@@ -16,14 +16,18 @@ from argon2.exceptions import VerificationError
 from fastapi import Cookie, Depends, HTTPException, Request, Response
 from redis.backoff import NoBackoff
 from redis.retry import Retry
+from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.db import get_db
-from app.models import Role, User
+from app.db import confine, get_db
+from app.models import RevokedSession, Role, User
 
 log = structlog.get_logger()
 COOKIE = "nexus_session"
+# Far above normal use. It stops one session from keeping the server busy.
+SESSION_REQUESTS = 1200
 _hasher = PasswordHasher()
 # Verified when the email is unknown, so response time does not reveal which accounts exist.
 _DUMMY_HASH = _hasher.hash("no-such-user")
@@ -60,27 +64,65 @@ def start_session(response: Response, user: User) -> None:
     )
 
 
-def current_user(
-    request: Request,
-    db: Annotated[Session, Depends(get_db)],
-    token: Annotated[str | None, Cookie(alias=COOKIE)] = None,
-) -> User:
-    unauthenticated = HTTPException(401, "Sign in to continue.")
-    if token is None:
-        raise unauthenticated
+Token = Annotated[str | None, Cookie(alias=COOKIE)]
+
+
+def _claims(token: str | None) -> dict[str, Any] | None:
     try:
-        claims = jwt.decode(
-            token,
+        return jwt.decode(
+            token or "",
             get_settings().jwt_secret.get_secret_value(),
             algorithms=["HS256"],
             options={"require": ["exp", "sub", "sid"]},
         )
     except jwt.InvalidTokenError:
-        raise unauthenticated from None
+        return None
+
+
+def end_session(db: Session, token: str | None) -> None:
+    """Make a token useless everywhere, not only in the browser that signs out."""
+    claims = _claims(token)
+    user = db.get(User, int(claims["sub"])) if claims else None
+    if claims is None or user is None:
+        return
+    confine(db, user.org_id)
+    db.execute(
+        delete(RevokedSession).where(
+            RevokedSession.org_id == user.org_id, RevokedSession.expires_at < func.now()
+        )
+    )
+    db.execute(
+        insert(RevokedSession)
+        .values(
+            org_id=user.org_id,
+            sid=claims["sid"],
+            expires_at=datetime.fromtimestamp(claims["exp"], UTC),
+        )
+        .on_conflict_do_nothing()
+    )
+    db.commit()
+
+
+def current_user(
+    request: Request, db: Annotated[Session, Depends(get_db)], token: Token = None
+) -> User:
+    unauthenticated = HTTPException(401, "Sign in to continue.")
+    claims = _claims(token)
+    if claims is None:
+        raise unauthenticated
     # Loaded on every request so a role change or deactivation applies immediately.
     user = db.get(User, int(claims["sub"]))
     if user is None or not user.is_active:
         raise unauthenticated
+    confine(db, user.org_id)
+    ended = select(RevokedSession.id).where(
+        RevokedSession.org_id == user.org_id, RevokedSession.sid == claims["sid"]
+    )
+    if db.scalar(ended) is not None:
+        raise unauthenticated
+    _count_here(
+        f"session:{claims['sid']}", "Too many requests. Wait a minute.", SESSION_REQUESTS, 300
+    )
     request.state.session_id = claims["sid"]
     return user
 
@@ -136,6 +178,10 @@ def throttle(key: str, message: str, limit: int, window_seconds: int = 300) -> N
         if count > limit:
             raise HTTPException(429, message)
         return
+    _count_here(key, message, limit, window_seconds)
+
+
+def _count_here(key: str, message: str, limit: int, window_seconds: int) -> None:
     now = time.monotonic()
     for old in [k for k, seen in _attempts.items() if seen and now - seen[-1] > window_seconds]:
         del _attempts[old]

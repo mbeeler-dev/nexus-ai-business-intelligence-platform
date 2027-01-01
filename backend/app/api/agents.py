@@ -84,7 +84,7 @@ def _audit(db: DB, user: Viewer, action: str, **detail: Any) -> None:
 
 @router.get("/agents")
 def list_agents(request: Request, user: Viewer, db: DB) -> WorkforceOut:
-    visible = select(Run.id).where(_visible(request, user))
+    visible = select(Run.id).where(_visible(request, user), Run.kind != "evaluation")
     rows = db.execute(
         select(
             AgentTask.agent,

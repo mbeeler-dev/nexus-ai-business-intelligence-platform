@@ -1,6 +1,6 @@
 # Architecture
 
-## Phases 1 to 5, as built
+## As built
 
 ```mermaid
 flowchart LR
@@ -17,6 +17,10 @@ flowchart LR
     R --> C[assistant]
     R --> W[Agent runs]
     R --> AP[approvals]
+    R --> OB[observatory]
+    R --> EV[Fixed test]
+    EV -->|asks the same questions| C
+    EV --> W
     R --> PR[predictions]
     R --> WF[Workflow engine]
     R --> IN[Integrations and imports]
@@ -55,6 +59,7 @@ flowchart LR
   M --> P[(PostgreSQL and pgvector)]
   PR -->|versions as plain numbers| P
   S[Synthetic generator] -->|COPY| P
+  OB -->|counts stored results| P
 ```
 
 | Path | Role |
@@ -67,11 +72,15 @@ flowchart LR
 | `backend/app/integrations/` | Encryption, one class per service, connecting and testing. |
 | `backend/app/api/` | Routes: check access, call a service. |
 | `backend/app/seed/` | Data generator and loader. |
+| `backend/app/ai/evals.py`, `evals.json` | The fixed test: questions, grading and comparison with earlier runs. |
 | `frontend/src/components/dashboard/` | Command Center. |
 | `frontend/src/components/workforce/` | Agent network, reports and agent settings. |
 | `frontend/src/components/workflows/` | Canvas, step settings and run history. |
 | `frontend/src/components/models/` | Test results, reasons and versions of a model. |
+| `frontend/src/components/observatory/` | AI Observatory. |
+| `frontend/src/proxy.ts` | Content security policy. |
 | `frontend/src/components/ui/` | Design system. |
+| `compose.yaml`, `deploy/` | The app on one server. |
 
 ## Decisions
 
@@ -81,7 +90,13 @@ flowchart LR
 
 **"Today" is the last day of data.** Periods count back from the latest order, so the demo gives the same results whenever it is opened.
 
-**Isolation has two layers.** Queries filter by the signed-in user's organization. Foreign keys also include `org_id`, so the database rejects a row that points at another organization's records. Row-level security is planned for phase 6.
+**Isolation has three layers.** Queries filter by the signed-in user's organization. Foreign keys also include `org_id`, so the database rejects a row that points at another organization's records. Each request also switches its transaction to a limited PostgreSQL role, `nexus_app`, which sees only the rows of the organization named for it. A query that forgets its filter then finds nothing that isn't its own. Sign-in, the scheduler, migrations and the seed command work across organizations, so they keep the full account.
+
+**The audit log can only grow.** The limited role may add entries but not change or remove them. The database owner still can.
+
+**Signing out ends the session.** The server stores the ended session until its token would have expired, so a copied token stops working too.
+
+**Only the app's own scripts run.** Every page gets a random code, and the browser runs only scripts that carry it. Styles may be inline, because charts and animations set them.
 
 **Same-origin API.** The browser only talks to Next.js, which forwards `/api`. The session cookie is HTTP-only and `SameSite=Lax`, so scripts can't read it and no CORS rules are needed.
 
@@ -147,6 +162,16 @@ flowchart LR
 
 **Saved time is the team's own estimate.** It is the minutes a person entered for a workflow times its finished runs. Without an entry, the Command Center shows none.
 
+**Tests of the answers are graded by code, not by another model.** A figure has to be in a statement that passed the source check, within rounding. Document answers have to cite the right document. Questions about advice are asked too, but a person has to judge them, and they never enter the score.
+
+**The expected answers come from outside the app.** `tests/truth.py` works them out in pandas from the generated records. A test compares them with the file the app uses.
+
+**Failures of the fixed rules are kept on show.** Without a model, the app can't compare or rank, so it fails all 11 of those questions. They stay in the set because they are what a model should add.
+
+**A test can't change anything.** It asks with a visitor's access. Its agent runs can't request approvals and are left out of the workspace's history and figures. If someone has imported data, the questions that depend on it are skipped, not failed.
+
+**Embeddings send nothing out.** ONNX Runtime reports its use to Microsoft by default. The app turns that off before loading it.
+
 ## Phase plan
 
 | Phase | Adds | Main design point |
@@ -156,7 +181,7 @@ flowchart LR
 | 3. Workforce (done) | Nine agents in LangGraph, live network view, approvals, Market Research | Tool limits are enforced in code outside the model. |
 | 4. Prediction and simulation (done) | Churn, lead scoring, segments, anomalies, Monte Carlo, plus Marketing, Sales and Financial Intelligence | Time-based validation against baselines, with versioned models. |
 | 5. Automation (done) | Workflow builder, scheduling, connectors, CSV import | Steps that run once. External actions need an approval record. |
-| 6. Trust and release | AI Observatory, regression set, hardening, deployment | Unmeasurable quality gets a label, not a percentage. |
+| 6. Trust and release (done, except a public copy) | AI Observatory, regression set, hardening, deployment | Unmeasurable quality gets a label, not a percentage. |
 
 ```mermaid
 flowchart TB
@@ -172,4 +197,4 @@ flowchart TB
   L --> OB[AI Observatory]
 ```
 
-The second diagram is the target for phase 6. Everything exists today except the AI Observatory.
+The second diagram shows how a question to the agents is handled. All of it exists today.

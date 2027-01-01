@@ -1,13 +1,16 @@
+import os
 from datetime import UTC, date, datetime, timedelta
 
 import jwt
 import pytest
 from sqlalchemy import select, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, ProgrammingError
+from sqlalchemy.orm import Session
 
 from app import models as m
+from app import security
 from app.config import get_settings
-from app.db import SessionLocal
+from app.db import SessionLocal, org_session
 from app.main import app
 from app.security import COOKIE
 from tests.conftest import sign_in
@@ -139,3 +142,98 @@ def test_input_limits(owner):
     assert owner.post("/api/v1/ask", json={"question": "x" * 301}).status_code == 422
     future = {"title": "Later", "rationale": "Not yet", "decided_on": "2999-01-01"}
     assert owner.post("/api/v1/decisions", json=future).status_code == 422
+
+
+# --- The database's own limits ------------------------------------------------------------
+
+
+def test_every_table_with_an_organization_is_protected():
+    with SessionLocal() as db:
+        unprotected = db.scalars(
+            text("""
+            select c.relname from pg_class c
+            join pg_attribute a on a.attrelid = c.oid and a.attname = 'org_id'
+            where c.relkind = 'r' and not (
+                c.relrowsecurity and exists (select 1 from pg_policies where tablename = c.relname)
+            )
+            """)
+        ).all()
+    assert unprotected == []
+
+
+def test_a_query_that_forgets_the_organization_sees_only_its_own():
+    with SessionLocal() as db:
+        rival = db.scalar(select(m.Organization.id).where(m.Organization.slug == "rival"))
+        assert len(set(db.scalars(select(m.Customer.org_id).distinct()))) == 2
+    with org_session(rival) as db:
+        assert db.scalars(select(m.Customer.org_id)).all() == [rival]
+        assert db.scalars(select(m.Organization.slug)).all() == ["rival"]
+        changed = db.execute(
+            text("update products set price = 1 where org_id <> :id"), {"id": rival}
+        )
+        assert changed.rowcount == 0
+        # Still confined after the transaction that set it up has ended.
+        db.commit()
+        assert db.scalars(select(m.Customer.org_id)).all() == [rival]
+        foreign = m.AuditLog(org_id=1, action="x")
+        db.add(foreign)
+        with pytest.raises(ProgrammingError, match="row-level security"):
+            db.commit()
+
+
+def test_a_session_without_an_organization_sees_nothing():
+    with SessionLocal() as db:
+        db.execute(text("select set_config('role', 'nexus_app', true)"))
+        assert db.scalar(text("select count(*) from customers")) == 0
+
+
+def test_requests_run_confined(rival, monkeypatch):
+    """Even with the filter on org_id gone, another organization's decisions stay hidden."""
+    seen = []
+    real = Session.scalars
+
+    def spy(self, *args, **kwargs):
+        seen.append(
+            self.scalar(text("select current_user || ':' || current_setting('nexus.org_id')"))
+        )
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Session, "scalars", spy)
+    assert rival.get("/api/v1/decisions").status_code == 200
+    assert seen and all(s.startswith("nexus_app:") and not s.endswith(":1") for s in seen)
+
+
+def test_the_audit_log_can_only_grow():
+    with org_session(1) as db:
+        for change in ("update audit_logs set action = 'x'", "delete from audit_logs"):
+            with pytest.raises(ProgrammingError, match="permission denied"):
+                db.execute(text(change))
+            db.rollback()
+
+
+def test_signing_out_ends_the_session_everywhere():
+    client = sign_in("owner@rival.example", "rival-password")
+    other = sign_in("owner@rival.example", "rival-password")
+    stolen = client.cookies[COOKIE]
+    assert client.post("/api/v1/auth/logout").status_code == 204
+    client.cookies.set(COOKIE, stolen)
+    assert client.get("/api/v1/auth/me").status_code == 401
+    # The same person's other sessions go on.
+    assert other.get("/api/v1/auth/me").status_code == 200
+
+
+def test_one_session_cannot_flood_the_server(demo, monkeypatch):
+    monkeypatch.setattr(security, "SESSION_REQUESTS", 3)
+    codes = [demo.get("/api/v1/auth/me").status_code for _ in range(4)]
+    assert codes == [200, 200, 200, 429]
+
+
+def test_answers_are_not_cached_and_are_compressed(demo):
+    response = demo.get("/api/v1/dashboard/summary")
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["content-encoding"] == "gzip"
+
+
+def test_the_embedding_library_sends_no_telemetry():
+    # Importing the app is enough, whichever module comes first.
+    assert os.environ["ORT_DISABLE_TELEMETRY"] == "1"

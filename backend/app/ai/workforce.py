@@ -36,7 +36,7 @@ from app.ai.agents import (
 from app.ai.assistant import RULES, converse, data_note, finish
 from app.ai.providers import AIError, Provider, Request, ToolCall, Usage, get_provider
 from app.ai.tools import Toolbox, specifications
-from app.db import SessionLocal
+from app.db import SessionLocal, confine, org_session
 from app.models import AgentSetting, AgentTask, Approval, Organization, Run, RunEvent
 from app.schemas import (
     AgentOutput,
@@ -127,9 +127,12 @@ def load_settings(db: Session, org_id: int) -> dict[str, AgentSettingsIn]:
 class Workforce:
     """One run. Holds no database connection between steps."""
 
-    def __init__(self, run_id: int) -> None:
+    def __init__(self, run_id: int, model: str | None = None) -> None:
+        # Set for evaluations, so that every agent is tested with the same model.
+        self.model = model
         with SessionLocal() as db:
             self.run = db.get_one(Run, run_id)
+            confine(db, self.run.org_id)
             self.settings = load_settings(db, self.run.org_id)
             self.company = db.get_one(Organization, self.run.org_id).name
             self.data = data_note(db, self.run.org_id)
@@ -138,7 +141,7 @@ class Workforce:
     # --- Records --------------------------------------------------------------------------
 
     def event(self, kind: str, agent: str, text: str, target: str | None = None) -> None:
-        with SessionLocal() as db:
+        with org_session(self.run.org_id) as db:
             db.add(
                 RunEvent(
                     org_id=self.run.org_id,
@@ -154,7 +157,7 @@ class Workforce:
     def check_stop(self) -> None:
         if _shutting_down.is_set():
             raise Stopped("The server was shut down.")
-        with SessionLocal() as db:
+        with org_session(self.run.org_id) as db:
             cancelled, paused = db.execute(
                 select(Run.cancel_requested, Organization.agents_paused)
                 .join(Organization, Organization.id == Run.org_id)
@@ -171,10 +174,10 @@ class Workforce:
         """Do one task with this agent's tools and limits. None means it failed."""
         self.check_stop()
         setting = self.settings[agent]
-        provider = get_provider(setting.model) if self.run.mode == "live" else None
+        provider = get_provider(self.model or setting.model) if self.run.mode == "live" else None
         if self.run.mode == "live" and provider is None:
             raise RuntimeError("The run was started with a model that is no longer configured.")
-        with SessionLocal() as db:
+        with org_session(self.run.org_id) as db:
             task = AgentTask(
                 org_id=self.run.org_id,
                 run_id=self.run.id,
@@ -210,7 +213,7 @@ class Workforce:
                 failure = f"Something went wrong inside this agent. Reference: run {self.run.id}."
                 break
         status = "completed" if done else "cancelled" if stop else "failed"
-        with SessionLocal() as db:
+        with org_session(self.run.org_id) as db:
             db.execute(
                 update(AgentTask)
                 .where(AgentTask.id == task.id)
@@ -242,7 +245,7 @@ class Workforce:
         def tool_ran(run: ToolRun) -> None:
             self.event("tool", agent, f"{run.name}{'' if run.ok else ' was refused or failed'}")
 
-        with SessionLocal() as db:
+        with org_session(self.run.org_id) as db:
             toolbox = Toolbox(
                 db,
                 self.run.org_id,
@@ -544,7 +547,8 @@ class Workforce:
     def governance(self, state: State) -> dict[str, Any]:
         """Policy in code first, then the agent, which can only turn more down."""
         proposed = [(f.agent, raw) for f in state["findings"] for raw in f.proposals]
-        if not proposed:
+        # A test must not put anything in front of the people who approve.
+        if not proposed or self.run.kind == "evaluation":
             return {}
         for agent, raw in proposed:
             self.event("proposed", agent, str(raw.get("title", "")), "governance")
@@ -652,7 +656,7 @@ def _summary(output: AgentOutput) -> str:
     return output.note or "Finished with nothing to report."
 
 
-def execute(run_id: int) -> None:
+def execute(run_id: int, model: str | None = None) -> None:
     """Carry out a stored run from start to finish, and record how it ended."""
     values: dict[str, Any]
     try:
@@ -667,7 +671,7 @@ def execute(run_id: int) -> None:
             db.commit()
         if started is None:
             return
-        answer = Workforce(run_id).execute()
+        answer = Workforce(run_id, model).execute()
         values = {"status": "completed", "answer": answer.model_dump(mode="json")}
     except Stopped as error:
         values = {"status": "cancelled", "error": str(error)}

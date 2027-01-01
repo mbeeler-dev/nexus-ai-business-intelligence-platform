@@ -617,3 +617,10 @@ def test_specialists_match_the_plan_schema():
     assert set(SPECIALISTS) == set(AGENTS) - {"executive", "qa", "governance"}
     with SessionLocal() as db:
         assert db.scalars(select(m.Run)).all() == []
+
+
+def test_changed_agent_settings_show_in_the_audit_log(owner):
+    assert configure(owner, "marketing", enabled=False) < 300
+    response = owner.get(f"{API}/organization/audit")
+    assert response.status_code == 200
+    assert response.json()[0]["detail"]["enabled"] is False

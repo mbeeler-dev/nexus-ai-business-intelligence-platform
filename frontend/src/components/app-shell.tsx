@@ -26,7 +26,7 @@ function Navigation({ id, onNavigate }: { id: string; onNavigate?: () => void })
         <div key={group}>
           <h2 className="px-2.5 pb-1.5 text-xs font-medium text-muted-foreground">{group}</h2>
           <ul className="space-y-0.5">
-            {modules.map(({ slug, title, icon: Icon, planned }) => {
+            {modules.map(({ slug, title, icon: Icon }) => {
               const active = pathname === `/${slug}`;
               return (
                 <li key={slug}>
@@ -50,12 +50,6 @@ function Navigation({ id, onNavigate }: { id: string; onNavigate?: () => void })
                     )}
                     <Icon className={cn("relative size-4", active && "text-primary-text")} />
                     <span className="relative truncate">{title}</span>
-                    {planned && (
-                      <span className="relative ml-auto text-xs whitespace-nowrap">
-                        <span className="sr-only">Not built yet, planned for phase</span>
-                        <span aria-hidden>Ph.</span> {planned.phase}
-                      </span>
-                    )}
                   </Link>
                 </li>
               );

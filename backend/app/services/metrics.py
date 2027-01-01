@@ -171,17 +171,16 @@ def _lifetime_value(db: Session, org_id: int, cohort: Period) -> tuple[int, floa
         with cohort as (
             select id, acquired_on from customers
             where org_id = :org and acquired_on between :start and :end
-        ), cost as (
-            select o.id, sum(i.quantity * i.unit_cost) as cogs
-            from orders o join order_items i on i.order_id = o.id and i.org_id = o.org_id
-            where o.org_id = :org group by o.id
+        ), counted as (
+            select o.id, o.subtotal - o.discount - o.refund_amount as net
+            from cohort c
+            join orders o on o.org_id = :org and o.customer_id = c.id and o.status <> 'cancelled'
+                 and o.order_date between c.acquired_on and c.acquired_on + 364
         )
         select (select count(*) from cohort),
-               coalesce(sum(o.subtotal - o.discount - o.refund_amount - cost.cogs), 0)::float8
-        from cohort c
-        join orders o on o.org_id = :org and o.customer_id = c.id and o.status <> 'cancelled'
-             and o.order_date between c.acquired_on and c.acquired_on + 364
-        join cost on cost.id = o.id
+               ((select coalesce(sum(net), 0) from counted)
+               - (select coalesce(sum(i.quantity * i.unit_cost), 0) from order_items i
+                  join counted on counted.id = i.order_id where i.org_id = :org))::float8
     """)
     row = db.execute(query, {"org": org_id, "start": cohort.start, "end": cohort.end}).one()
     return int(row[0]), float(row[1])

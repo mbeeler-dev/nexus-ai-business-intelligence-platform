@@ -8,7 +8,7 @@ from typing import Any
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from app.db import SessionLocal
+from app.db import org_session
 from app.integrations import service
 from app.integrations.connectors import CONNECTORS
 from app.models import Customer, Lead, Role
@@ -192,7 +192,7 @@ def _feedback(db: Session, ask: Ask) -> Rows:
 
 def _own(load: Callable[[Session, Ask], Rows]) -> Callable[[Ask], Rows]:
     def run(ask: Ask) -> Rows:
-        with SessionLocal() as db:
+        with org_session(ask.org_id) as db:
             return load(db, ask)[: ask.limit]
 
     return run

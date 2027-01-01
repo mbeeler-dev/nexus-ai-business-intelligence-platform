@@ -2,7 +2,7 @@
 
 Business intelligence that shows its work. NEXUS AI computes company performance from stored records and lets you open any headline number to see its formula, inputs and source tables. Its assistant and nine agents work from the same calculations and from your documents, and cite both. Predictive models and a scenario simulator show how they were tested and what they assume. Workflows automate regular work on a drag-and-drop canvas. Agents and workflows can only propose actions; a person approves each one.
 
-**Status: phase 5 of 6.** Everything except AI Observatory is built. **Two things have only been tested against simulated replies so far:** the live AI mode, and the connections to Gmail, Google Sheets, Google Analytics, Shopify, HubSpot, Slack and Stripe. No real model or account has been used. [PROJECT_STATUS.md](PROJECT_STATUS.md) has the exact state.
+**Status: all six phases are built.** There is no public copy yet. **Two things have only been tested against simulated replies so far:** the live AI mode, and the connections to Gmail, Google Sheets, Google Analytics, Shopify, HubSpot, Slack and Stripe. No real model or account has been used. [PROJECT_STATUS.md](PROJECT_STATUS.md) has the exact state.
 
 ![Command Center](docs/command-center.png)
 
@@ -28,7 +28,11 @@ Business intelligence that shows its work. NEXUS AI computes company performance
 - **Market Research:** saves public pages from sites you allow, then answers from those copies with links to the originals.
 - **Knowledge base:** reads PDF, DOCX, XLSX, CSV, TXT, JSON and HTML. Search combines meaning and exact words, runs on your machine, and respects each document's access level.
 - **Search test:** scores the live search on 36 fixed questions, including eight it should decline.
-- **Security:** password hashing, HTTP-only sessions, four roles, organization isolation enforced by queries and database keys, and an audit log.
+- **AI Observatory:** success, speed, tokens, cost, unsupported claims, approvals and workflow performance, counted from stored records. Quality that has no objective measure gets a label, not a percentage.
+- **Fixed test of the answers:** 46 business questions with answers worked out separately, graded by code. Each run is compared with the last one, so a change that breaks an answer shows up. CI runs it on every push.
+- **Security:** PostgreSQL itself hides every other organization's rows from a request. Also password hashing, sessions that end on sign-out, four roles, request limits, a strict content security policy and an audit log the app can only add to.
+
+![AI Observatory](docs/ai-observatory.png)
 
 ![Simulation Lab](docs/simulation-lab.png)
 ![Sales Intelligence](docs/sales-intelligence.png)
@@ -94,6 +98,10 @@ Setup writes `NEXUS_ENCRYPTION_KEY` to `.env`. Keep it: without it, stored keys 
 ![Approval Center](docs/approval-center.png)
 ![Knowledge Base](docs/knowledge-base.png)
 
+## Put it on a server
+
+`docker compose up --build` runs everything behind HTTPS on one Linux server. [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) has the steps, backups and limits.
+
 ## Test it
 
 ```bash
@@ -102,6 +110,16 @@ scripts/test.sh
 ```
 
 This runs everything CI runs: formatting, linting, strict type checks, a migration check, backend tests on a real PostgreSQL database, a production build and browser tests. Stop `dev.sh` first, because the browser tests use port 8000.
+
+To run the fixed test of the answers by itself:
+
+```bash
+cd backend
+uv run python -m app.ai.evals --rules            # without a model
+uv run python -m app.ai.evals --model <model>    # your provider's model. This costs money.
+```
+
+It exits with an error if something that passed last time no longer does.
 
 Metric tests recompute each expected value separately in pandas from the generated records, rather than copying the API's output.
 
@@ -114,12 +132,15 @@ Metric tests recompute each expected value separately in pandas from the generat
 | Data and models | PostgreSQL with pgvector, optional Redis, NumPy, pandas, scikit-learn |
 | AI | LangGraph, Anthropic and OpenAI SDKs behind one interface, all-MiniLM-L6-v2 embeddings on ONNX Runtime |
 | Checks | Pytest, Playwright, Ruff, mypy, ESLint, GitHub Actions |
+| Server | Docker Compose, Caddy |
 
 XGBoost was tried and left out: it was no better than scikit-learn on this data, and it needs an extra system library on a Mac.
 
 ## Documentation
 
-- [Architecture and phase plan](docs/ARCHITECTURE.md)
+- [Case study](docs/CASE_STUDY.md): the problem, the main decisions, and measured results
+- [Architecture and decisions](docs/ARCHITECTURE.md)
+- [Deployment](docs/DEPLOYMENT.md)
 - [Synthetic dataset](docs/DATASET.md)
 - [Project status](PROJECT_STATUS.md)
 - API reference: <http://localhost:3000/api/docs> while the app runs
@@ -135,7 +156,7 @@ XGBoost was tried and left out: it was no better than scikit-learn on this data,
 | `role "..." does not exist` | `createuser -s "$(whoami)"`, or put a username in `NEXUS_DATABASE_URL` in `.env`. |
 | The page says the API is not responding | Check the `dev.sh` output. The API needs port 8000 free: `lsof -i :8000`. |
 | "Demo mode is off" | Set `NEXUS_DEMO_MODE=true` in `.env` and restart. |
-| Demo data looks wrong | `cd backend && uv run python -m app.seed.load --reset`. This deletes and rebuilds the demo company, including its decisions, uploaded documents, conversations, agent runs, workflows, connections and trained models. |
+| Demo data looks wrong | `cd backend && uv run python -m app.seed.load --reset`. This deletes and rebuilds the demo company, including its decisions, uploaded documents, conversations, agent runs, workflows, connections, test results and trained models. |
 | "This model has not been trained yet" | Sign in as the owner and press **Train** on the model's card, or run `scripts/setup.sh` again. |
 | "Pages can only come from: ..." | Add the exact host name to `NEXUS_RESEARCH_HOSTS` in `.env` and restart. |
 | "Saving service keys is turned off" | Run `scripts/setup.sh` again. It adds the key if it is missing. |

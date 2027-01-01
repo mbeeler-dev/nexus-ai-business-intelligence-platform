@@ -50,7 +50,7 @@ function AuditLog() {
                 <span className="font-mono">{entry.action}</span>{" "}
                 <span className="text-muted-foreground">
                   {Object.entries(entry.detail)
-                    .map(([key, value]) => `${key}: ${value}`)
+                    .map(([key, value]) => `${key}: ${value ?? "none"}`)
                     .join(", ")}
                 </span>
               </span>

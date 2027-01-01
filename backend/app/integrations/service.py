@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.db import SessionLocal
+from app.db import org_session
 from app.integrations import vault
 from app.integrations.connectors import (
     CONNECTORS,
@@ -108,7 +108,7 @@ def retest(db: Session, connection: Connection) -> None:
 
 
 def _open(org_id: int, provider: str) -> Connection:
-    with SessionLocal() as db:
+    with org_session(org_id) as db:
         connection = find(db, org_id, provider)
     title = CONNECTORS[provider].title
     if connection is None:

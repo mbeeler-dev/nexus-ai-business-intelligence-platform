@@ -35,6 +35,11 @@ def _parse(match: re.Match[str]) -> tuple[float, float]:
     return float(digits) * scale, 0.5 * 10**-decimals * scale
 
 
+def written_numbers(written: str) -> list[tuple[float, float, bool]]:
+    """Each figure in a text, how far off its rounding can make it, and if it is a percentage."""
+    return [(*_parse(m), m["suffix"] == "%") for m in _NUMBER.finditer(written)]
+
+
 def unsupported_numbers(text: str, known: Iterable[float]) -> list[str]:
     """Figures in the text that match none of the known values, allowing for rounding.
 

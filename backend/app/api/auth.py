@@ -6,7 +6,7 @@ from app.api.deps import DB, Viewer
 from app.config import get_settings
 from app.models import AuditLog, Organization, User
 from app.schemas import LoginIn, MeOut, OrganizationOut
-from app.security import COOKIE, start_session, throttle, verify_password
+from app.security import COOKIE, Token, end_session, start_session, throttle, verify_password
 from app.seed.load import DEMO_EMAIL
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -47,6 +47,8 @@ def demo(response: Response, db: DB) -> MeOut:
     """Read-only access to the synthetic company. Needs no credentials, so it can be turned off."""
     if not get_settings().demo_mode:
         raise HTTPException(404, "Demo mode is off on this server.")
+    # Every visit adds an audit entry, so a script can't be allowed to start them endlessly.
+    throttle("demo", "Many people are trying the demo. Try again in a few minutes.", limit=300)
     user = db.scalar(select(User).where(User.email == DEMO_EMAIL))
     if user is None:
         raise HTTPException(404, "The demo company is not loaded. Run the seed command.")
@@ -54,7 +56,8 @@ def demo(response: Response, db: DB) -> MeOut:
 
 
 @router.post("/logout", status_code=204)
-def logout(response: Response) -> None:
+def logout(response: Response, db: DB, token: Token = None) -> None:
+    end_session(db, token)
     response.delete_cookie(COOKIE)
 
 

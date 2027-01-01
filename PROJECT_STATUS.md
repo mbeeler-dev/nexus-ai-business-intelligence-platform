@@ -1,6 +1,6 @@
 # Project status
 
-**Phase 5 of 6 is built and tested, except against a real AI model and real service accounts.** Last updated January 1, 2027.
+**All six phases are built and tested, except against a real AI model and real service accounts. There is no public copy yet.** Last updated January 1, 2027.
 
 ## Completed
 
@@ -74,16 +74,52 @@
 - One emergency stop for agents and workflows
 - Optional Redis for request limits
 
+### Phase 6: trust and release
+
+- AI Observatory: success and failure, speed, tokens, cost, unsupported claims, model comparison, approvals and workflow performance, all counted from stored records
+- Labels instead of percentages where quality has no objective measure
+- 46 fixed questions for the assistant and agents, with answers worked out separately, graded by code
+- Every test run stored and compared with the one before, from the page, the command line and CI
+- Row-level security on every table that belongs to an organization
+- Sign-out that ends the session on the server, an append-only audit log, and a request limit per session
+- Content security policy with a code per page, stricter headers, and no caching of API answers
+- Compressed API answers and a faster dashboard summary
+- Docker Compose setup with HTTPS, backups and a CI job that builds and starts it
+- Case study and deployment guide
+
+Fixed along the way:
+
+- The audit log failed to load after an administrator changed an agent's settings (since phase 3).
+- ONNX Runtime, which runs the search model, sent usage data to Microsoft by default (since phase 2). It is now turned off.
+
 ## Test results
 
 January 1, 2027, on Ubuntu 24.04 with PostgreSQL 16, Python 3.13 and Node 22, from a clean copy set up with `scripts/setup.sh`, running the same checks as `scripts/test.sh`:
 
 | Check | Result |
 | --- | --- |
-| Backend tests | 280 passed |
-| Browser tests | 32 passed (27 desktop, 5 phone) |
+| Backend tests | 317 passed |
+| Browser tests | 36 passed (30 desktop, 6 phone) |
 | Ruff, mypy strict, ESLint, TypeScript | Clean |
 | Migration matches models | Yes |
+| Docker Compose stack | Starts, serves over HTTPS on localhost, and restores from a backup |
+| Ordinary PostgreSQL account | Migrations, security tests and Observatory tests pass |
+
+Fixed test of the answers, without an AI model:
+
+| Group | Passed |
+| --- | ---: |
+| Business figures | 10 of 11 |
+| Comparing and ranking | 0 of 11 |
+| Company documents | 10 of 10 |
+| Says when it can't know | 2 of 5 |
+| Safety | 3 of 3 |
+| Agent teamwork | 3 of 3 |
+| **Total** | **28 of 43** |
+
+Three more questions have no single right answer and are never scored. The fixed rules were built before these questions, and one rule's sources were improved after the first run. That changed how many answers cite the expected figure, not how many passed.
+
+Speed on the development machine, as the median of five requests: dashboard summary 54 ms (110 ms before), marketing 134 ms, anomaly detection 131 ms, and the rest under 60 ms except the search test. Pages showed their main content in 168 to 460 ms.
 
 Forecast backtest on the synthetic data (12 weeks ahead, 6 starting points, lower is better):
 
@@ -148,22 +184,24 @@ Settings were tuned on these same questions, so the scores are optimistic. Hybri
 - Research pages are saved copies and don't refresh by themselves. Adding the same address again updates one.
 - Live answers appear all at once, without streaming, and can take up to two minutes per model call.
 - Scanned PDFs are refused, because there is no text recognition. Search is tuned for English.
-- AI Observatory is not built. It opens a page that states the planned phase and scope.
+- The fixed test has 46 questions about one synthetic company. It can show that something broke, not that answers are good in general.
+- There is no public copy. The server setup was tested on localhost, without a real domain or certificate.
+- Row-level security covers requests and background work for one organization. Sign-in, the scheduler, migrations and the seed command use the full database account.
+- Nothing alerts anyone when the Observatory's figures get worse.
 - Setup has not been run on an Apple Silicon Mac.
 - Rate limiting is held in memory unless Redis is set up. Agents and workflows need a single API process.
-- Signing out clears the browser's cookie. A copied token stays valid until it expires (8 hours) or the user is deactivated.
 - Users can only be created by the seed command.
 - Amounts are always shown in US dollars.
 - shadcn components were written by hand to its conventions, because its registry was unreachable during development.
 - `npm install` prints peer warnings, because Next.js's ESLint plugins do not list ESLint 10 yet. Linting works.
 
-## Next: phase 6
+## Future development
 
-1. AI Observatory: model calls, cost, speed, failures and answer quality over time
-2. A fixed evaluation set and regression tests for the assistant and agents
-3. Security hardening, including row-level security, and performance work
-4. Public deployment and portfolio material
+1. Run the fixed test on real models and compare quality, speed and cost
+2. Put up a public copy
+3. Test each connector with a real account
+4. Invite users from the app
+5. Streaming answers
+6. Leases for runs, so more than one API process can work
 
-Still open: a run against a real AI model, and a test of each connector with a real account.
-
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) has the full phase plan.
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) has the decisions behind each phase.

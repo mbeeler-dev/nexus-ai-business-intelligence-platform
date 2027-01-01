@@ -281,6 +281,14 @@ class AuditLog(OrgRow):
 EMBEDDING_SIZE = 384
 
 
+class RevokedSession(OrgRow):
+    """A session that was signed out before it expired."""
+
+    __tablename__ = "revoked_sessions"
+    sid: Mapped[str] = mapped_column(String(40), unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class Document(OrgRow):
     __tablename__ = "documents"
     __table_args__ = (
@@ -339,7 +347,10 @@ class Conversation(OrgRow):
 
 class Message(OrgRow):
     __tablename__ = "messages"
-    __table_args__ = (same_org_fk("conversation_id", "conversations", cascade=True),)
+    __table_args__ = (
+        same_org_fk("conversation_id", "conversations", cascade=True),
+        Index(None, "org_id", "created_at"),
+    )
     conversation_id: Mapped[int] = mapped_column(index=True)
     question: Mapped[str] = mapped_column(Text)
     # The full answer as shown: statements, sources, tool calls and any error.
@@ -379,7 +390,7 @@ class Run(OrgRow):
     __tablename__ = "runs"
     __table_args__ = (
         UniqueConstraint("org_id", "id"),
-        CheckConstraint("kind in ('team','research')", name="kind"),
+        CheckConstraint("kind in ('team','research','evaluation')", name="kind"),
         CheckConstraint(
             "status in ('queued','running','completed','failed','cancelled')", name="status"
         ),
@@ -629,3 +640,31 @@ class DataImport(OrgRow):
     unchanged: Mapped[int]
     imported_by: Mapped[str] = mapped_column(String(200))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Evaluation(OrgRow):
+    """One run of the fixed questions, with every answer and how it was graded."""
+
+    __tablename__ = "evaluations"
+    __table_args__ = (
+        CheckConstraint("status in ('running','completed','failed','cancelled')", name="status"),
+        CheckConstraint("mode in ('live','deterministic')", name="mode"),
+        Index(None, "org_id", "created_at"),
+        Index(
+            "uq_evaluations_running",
+            "org_id",
+            unique=True,
+            postgresql_where=text("status = 'running'"),
+        ),
+    )
+    status: Mapped[str] = mapped_column(String(20), default="running")
+    mode: Mapped[str] = mapped_column(String(20))
+    model: Mapped[str | None] = mapped_column(String(120))
+    # Results are only comparable between runs of the same questions.
+    dataset_version: Mapped[str] = mapped_column(String(12))
+    total: Mapped[int]
+    results: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    error: Mapped[str | None] = mapped_column(Text)
+    started_by: Mapped[str] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

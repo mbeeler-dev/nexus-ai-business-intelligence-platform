@@ -1,4 +1,4 @@
-import type { Metric, Unit } from "./types";
+import type { Metric, Portion, Unit } from "./types";
 
 const usd = (options: Intl.NumberFormatOptions) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", ...options });
@@ -73,3 +73,8 @@ const moment = new Intl.DateTimeFormat("en-US", {
 export const formatMoment = (iso: string) => moment.format(new Date(iso));
 export const formatCost = (usd: number | null) =>
   usd === null ? "Unknown" : usd === 0 ? "$0" : `$${usd.toFixed(4)}`;
+export const formatMs = (ms: number | null) =>
+  ms === null ? "–" : ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
+/** A percentage only where there is something to take it of. */
+export const formatPortion = ({ count, of }: Portion) =>
+  of ? formatValue(count / of, "percent") : "No data";

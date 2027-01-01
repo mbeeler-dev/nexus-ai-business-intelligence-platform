@@ -20,8 +20,6 @@ export interface Module {
   slug: string;
   title: string;
   icon: LucideIcon;
-  /** Set while the module is not built. The page then says so instead of showing a mockup. */
-  planned?: { phase: number; scope: string[] };
 }
 
 export const NAVIGATION: { group: string; modules: Module[] }[] = [
@@ -54,19 +52,9 @@ export const NAVIGATION: { group: string; modules: Module[] }[] = [
     group: "Govern",
     modules: [
       { slug: "approvals", title: "Approval Center", icon: CircleCheckBig },
-      {
-        slug: "observatory",
-        title: "AI Observatory",
-        icon: ChartNoAxesCombined,
-        planned: {
-          phase: 6,
-          scope: ["Latency, tokens, cost and citation checks", "Regression tests on a fixed set"],
-        },
-      },
+      { slug: "observatory", title: "AI Observatory", icon: ChartNoAxesCombined },
       { slug: "integrations", title: "Integrations", icon: Plug },
       { slug: "settings", title: "Settings", icon: Settings },
     ],
   },
 ];
-
-export const MODULES = NAVIGATION.flatMap((section) => section.modules);

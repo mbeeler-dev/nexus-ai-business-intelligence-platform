@@ -1,0 +1,54 @@
+# The whole app on one server. See docs/DEPLOYMENT.md. Local development doesn't need this.
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: nexus
+      POSTGRES_DB: nexus
+      POSTGRES_PASSWORD: ${NEXUS_DB_PASSWORD:?Set it in .env}
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck:
+      test: pg_isready -U nexus
+      interval: 5s
+      retries: 20
+  redis:
+    image: redis:7
+    restart: unless-stopped
+  api:
+    build: backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NEXUS_ENV: production
+      NEXUS_DATABASE_URL: postgresql+psycopg://nexus:${NEXUS_DB_PASSWORD}@db:5432/nexus
+      NEXUS_REDIS_URL: redis://redis:6379/0
+      NEXUS_PUBLIC_URL: https://${NEXUS_DOMAIN:-localhost}
+      # Only Caddy can reach this port, so the visitor's address it reports can be believed.
+      FORWARDED_ALLOW_IPS: "*"
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_started }
+    healthcheck:
+      test: python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/v1/health')"
+      interval: 10s
+      # The first start creates the demo company and trains its models.
+      start_period: 180s
+  web:
+    build: frontend
+    restart: unless-stopped
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      NEXUS_DOMAIN: ${NEXUS_DOMAIN:-localhost}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    depends_on:
+      api: { condition: service_healthy }
+      web: { condition: service_started }
+volumes:
+  db:
+  caddy:

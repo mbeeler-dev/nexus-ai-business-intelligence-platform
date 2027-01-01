@@ -1,0 +1,10 @@
+# Gets and renews the HTTPS certificate for the domain by itself.
+{$NEXUS_DOMAIN:localhost} {
+	encode
+	handle /api/* {
+		reverse_proxy api:8000
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+}

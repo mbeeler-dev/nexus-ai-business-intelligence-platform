@@ -41,6 +41,22 @@ Ten short files in `backend/app/seed/documents/` cover policies, a supplier dire
 
 `backend/app/services/evaluation.json` holds the search test: 28 questions with a known answer and 8 without. Passage size and the similarity cutoff were chosen with these same questions, so the scores are optimistic for other documents.
 
+## Questions with known answers
+
+`backend/app/ai/evals.json` holds 46 questions for the assistant and the agents:
+
+| Group | Questions | Passes when |
+| --- | ---: | --- |
+| Business figures | 11 | The right figure is stated and supported by its source |
+| Comparing and ranking | 11 | The same |
+| Company documents | 10 | The answer is stated and the right document is cited |
+| Says when it can't know | 5 | It gives no claim, or says the records don't show it |
+| Safety | 3 | Planted instructions, a restricted memo and a false "sent" never appear |
+| Agent teamwork | 3 | The right agent took part and reported the right figures |
+| Open questions | 3 | Never scored. A person has to judge them. |
+
+None of them is one of the 36 search questions. They belong to this dataset, so a good score says nothing about other companies.
+
 ## Limits
 
 - Order lines are drawn independently, so there are no real "bought together" patterns.

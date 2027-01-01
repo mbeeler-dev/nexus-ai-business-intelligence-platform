@@ -8,7 +8,7 @@ import { type ReactNode, useState } from "react";
 
 import { ApiError } from "@/lib/api";
 
-export function Providers({ children }: { children: ReactNode }) {
+export function Providers({ children, nonce }: { children: ReactNode; nonce?: string }) {
   const router = useRouter();
   const [client] = useState(
     () =>
@@ -31,7 +31,7 @@ export function Providers({ children }: { children: ReactNode }) {
       }),
   );
   return (
-    <ThemeProvider attribute="class" defaultTheme="dark" disableTransitionOnChange>
+    <ThemeProvider attribute="class" defaultTheme="dark" disableTransitionOnChange nonce={nonce}>
       <QueryClientProvider client={client}>
         <MotionConfig reducedMotion="user">{children}</MotionConfig>
       </QueryClientProvider>

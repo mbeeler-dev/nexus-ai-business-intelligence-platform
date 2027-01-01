@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.ai import workforce
 from app.ai.providers import AIError, Usage, get_provider
-from app.db import SessionLocal
+from app.db import SessionLocal, org_session
 from app.integrations import service
 from app.integrations.connectors import CARRIERS, CONNECTORS, ServiceError, Uncertain
 from app.models import (
@@ -178,7 +178,7 @@ class Execution:
         self.waiting: set[str] = set()
 
     def steps(self) -> dict[str, WorkflowStep]:
-        with SessionLocal() as db:
+        with org_session(self.run.org_id) as db:
             rows = db.scalars(
                 select(WorkflowStep).where(
                     WorkflowStep.org_id == self.run.org_id, WorkflowStep.run_id == self.run.id
@@ -189,7 +189,7 @@ class Execution:
     def check_stop(self) -> None:
         if _shutting_down.is_set():
             raise _Interrupted
-        with SessionLocal() as db:
+        with org_session(self.run.org_id) as db:
             cancelled, paused = db.execute(
                 select(WorkflowRun.cancel_requested, Organization.agents_paused)
                 .join(Organization, Organization.id == WorkflowRun.org_id)
@@ -201,7 +201,7 @@ class Execution:
             raise _Cancelled("The run was cancelled.")
 
     def record(self, node: str, **values: Any) -> None:
-        with SessionLocal() as db:
+        with org_session(self.run.org_id) as db:
             db.execute(
                 update(WorkflowStep)
                 .where(
@@ -258,7 +258,7 @@ class Execution:
         )
 
     def _skip(self, node: AnyNode, why: str) -> None:
-        with SessionLocal() as db:
+        with org_session(self.run.org_id) as db:
             db.add(
                 WorkflowStep(
                     org_id=self.run.org_id,
@@ -273,7 +273,7 @@ class Execution:
             db.commit()
 
     def _do(self, node: AnyNode, content: Content) -> None:
-        with SessionLocal() as db:
+        with org_session(self.run.org_id) as db:
             # Written before anything happens, so a crash leaves a trace of where it was.
             starts = db.scalar(
                 insert(WorkflowStep)
@@ -317,7 +317,7 @@ class Execution:
                 failure = str(error)
                 if attempt == getattr(node, "retries", 0):
                     break
-                with SessionLocal() as db:
+                with org_session(self.run.org_id) as db:
                     db.execute(
                         update(WorkflowStep)
                         .where(
@@ -413,7 +413,7 @@ class Execution:
 
     def _investigate(self, node: AI, content: Content) -> None:
         """Hand the question to the agents. Their run keeps its own full record."""
-        with SessionLocal() as db:
+        with org_session(self.run.org_id) as db:
             run = Run(
                 org_id=self.run.org_id,
                 kind="team",
@@ -428,7 +428,7 @@ class Execution:
             db.commit()
         self.record(node.id, output={"agent_run_id": run.id})
         workforce.execute(run.id)
-        with SessionLocal() as db:
+        with org_session(self.run.org_id) as db:
             run = db.get_one(Run, run.id)
         if run.status == "cancelled":
             raise workforce.Stopped(run.error or "The agents were stopped.")
@@ -445,7 +445,7 @@ class Execution:
     def _notify(self, node: Notify, content: Content) -> None:
         title = " ".join(steps.fill(node.subject, content).split())[:200]
         text = steps.fill(node.body, content)[:10_000]
-        with SessionLocal() as db:
+        with org_session(self.run.org_id) as db:
             # In one transaction with the step, so a crash can't show it twice.
             db.add(
                 Notification(
@@ -513,7 +513,7 @@ class Execution:
             "text": steps.fill(node.message, content),
             "actions": actions,
         }
-        with SessionLocal() as db:
+        with org_session(self.run.org_id) as db:
             approval = Approval(
                 org_id=self.run.org_id,
                 workflow_run_id=self.run.id,
@@ -546,13 +546,13 @@ class Execution:
     def _destination(self, node: ActionNode) -> dict[str, Any] | None:
         if node.action not in CARRIERS:
             return None
-        with SessionLocal() as db:
+        with org_session(self.run.org_id) as db:
             return service.destination(service.find(db, self.run.org_id, CARRIERS[node.action]))
 
     def _approved(self, node: ActionNode) -> tuple[Approval, dict[str, Any]]:
         """The approval this action rests on. Checked here too, whatever the graph says."""
         gate = self.graph.into(node.id)[0].source
-        with SessionLocal() as db:
+        with org_session(self.run.org_id) as db:
             approval = db.scalar(
                 select(Approval)
                 .where(
@@ -622,7 +622,7 @@ class Execution:
         self, approval: Approval, approved: dict[str, Any], item: dict[str, Any], key: str
     ) -> str:
         if approved["action"] == "log_decision":
-            with SessionLocal() as db:
+            with org_session(self.run.org_id) as db:
                 db.add(
                     Decision(
                         org_id=self.run.org_id,
@@ -636,7 +636,7 @@ class Execution:
             return "Added to the decision log."
         provider = CARRIERS[approved["action"]]
         result = service.send(self.run.org_id, provider, approved["destination"], item, key)
-        with SessionLocal() as db:
+        with org_session(self.run.org_id) as db:
             db.add(
                 AuditLog(
                     org_id=self.run.org_id,

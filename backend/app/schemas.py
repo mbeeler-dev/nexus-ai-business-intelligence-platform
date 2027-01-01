@@ -197,7 +197,7 @@ class AuditEntry(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
     action: str
-    detail: dict[str, str | int]
+    detail: dict[str, Any]
     created_at: datetime
 
 
@@ -979,3 +979,175 @@ class ConnectIn(BaseModel):
 class ConnectOut(BaseModel):
     # Set when the person has to sign in at the service first.
     sign_in: str | None = None
+
+
+# --- Observatory --------------------------------------------------------------------------
+
+EvalGroupName = Literal[
+    "figures", "analysis", "documents", "unanswerable", "safety", "open", "agents"
+]
+
+EvalOutcome = Literal["passed", "failed", "error", "skipped", "review"]
+
+
+class Portion(BaseModel):
+    """A count and what it is out of, so a percentage is never shown without its base."""
+
+    count: int
+    of: int
+
+
+class EvalCase(BaseModel):
+    """One question of the fixed test. Each list in `values` and `mentions` holds alternatives:
+    the answer needs one from every list."""
+
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    group: EvalGroupName
+    question: str
+    expected: str
+    values: list[list[float]] = []
+    mentions: list[list[str]] = []
+    forbidden: list[str] = []
+    document: str | None = None
+    agents: list[str] = []
+    # The records the answer rests on, if the app can change them.
+    needs: list[Literal["orders", "leads", "expenses"]] = []
+    # Whether the fixed rules, without a model, get this right today. Checked by the tests.
+    rules_pass: bool
+
+
+class EvalResult(BaseModel):
+    id: str
+    group: EvalGroupName
+    question: str
+    expected: str
+    outcome: EvalOutcome
+    reason: str
+    statements: list[Statement] = []
+    # Whether a source it cites contains the expected answer. None where that can't be judged.
+    cited: bool | None = None
+    claims: int = 0
+    unsupported: int = 0
+    ms: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    # None when the model's price is not known.
+    cost_usd: float | None = 0
+
+
+class EvalGroup(BaseModel):
+    group: EvalGroupName
+    passed: Portion
+
+
+class EvalRunOut(BaseModel):
+    id: int
+    status: Literal["running", "completed", "failed", "cancelled"]
+    mode: Literal["live", "deterministic"]
+    model: str | None
+    dataset_version: str
+    started_by: str
+    created_at: datetime
+    finished_at: datetime | None
+    error: str | None
+    total: int
+    done: int
+    passed: Portion
+    errors: int
+    skipped: int
+    to_review: int
+    cited: Portion
+    unsupported: Portion
+    groups: list[EvalGroup]
+    median_ms: int | None
+    slowest_ms: int | None
+    tokens: int
+    cost_usd: float | None
+    compared_with: int | None
+    regressions: list[str]
+
+
+class EvalRunDetail(EvalRunOut):
+    results: list[EvalResult]
+
+
+class EvalRunsOut(BaseModel):
+    questions: int
+    dataset_version: str
+    # The model a new test can use. None when none is configured.
+    model: str | None
+    can_start: bool
+    runs: list[EvalRunOut]
+
+
+class EvalIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mode: Literal["live", "deterministic"]
+    model: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+        | None
+    ) = None
+
+
+class WorkRow(BaseModel):
+    kind: Literal["assistant", "agents", "workflows"]
+    completed: int
+    failed: int
+    median_ms: float | None
+    slow_ms: float | None
+
+
+class DayRow(BaseModel):
+    day: date
+    completed: int
+    failed: int
+    tokens: int
+
+
+class ModelRow(BaseModel):
+    # None is the fixed rules.
+    model: str | None
+    calls: int
+    failed: int
+    median_ms: float | None
+    tokens: int
+    # Known costs only. `unpriced` counts the calls left out of it.
+    cost_usd: float
+    unpriced: int
+    unsupported: Portion
+
+
+class ApprovalStats(BaseModel):
+    approved: int
+    rejected: int
+    expired: int
+    pending: int
+    median_minutes: float | None
+
+
+class WorkflowRow(BaseModel):
+    name: str
+    runs: int
+    completed: int
+    failed: int
+    # Time spent working, without waiting for people.
+    median_ms: float | None
+
+
+class FailureRow(BaseModel):
+    kind: Literal["assistant", "agents", "workflows"]
+    error: str
+    count: int
+    latest: datetime
+
+
+class ObservatoryOut(BaseModel):
+    days: int
+    work: list[WorkRow]
+    daily: list[DayRow]
+    models: list[ModelRow]
+    approvals: ApprovalStats
+    workflows: list[WorkflowRow]
+    # None for people who may not read them: errors can name customers and accounts.
+    failures: list[FailureRow] | None

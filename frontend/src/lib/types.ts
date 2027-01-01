@@ -154,7 +154,7 @@ export interface DataProfile {
 export interface AuditEntry {
   id: number;
   action: string;
-  detail: Record<string, string | number>;
+  detail: Record<string, string | number | boolean | null>;
   created_at: string;
 }
 
@@ -808,4 +808,103 @@ export interface Integrations {
     imported_by: string;
     created_at: string;
   }[];
+}
+
+// --- Observatory -----------------------------------------------------------------------
+
+/** A count and what it is out of. */
+export interface Portion {
+  count: number;
+  of: number;
+}
+
+export type WorkKind = "assistant" | "agents" | "workflows";
+
+export interface Observatory {
+  days: number;
+  work: {
+    kind: WorkKind;
+    completed: number;
+    failed: number;
+    median_ms: number | null;
+    slow_ms: number | null;
+  }[];
+  daily: { day: string; completed: number; failed: number; tokens: number }[];
+  models: {
+    model: string | null;
+    calls: number;
+    failed: number;
+    median_ms: number | null;
+    tokens: number;
+    cost_usd: number;
+    unpriced: number;
+    unsupported: Portion;
+  }[];
+  approvals: {
+    approved: number;
+    rejected: number;
+    expired: number;
+    pending: number;
+    median_minutes: number | null;
+  };
+  workflows: {
+    name: string;
+    runs: number;
+    completed: number;
+    failed: number;
+    median_ms: number | null;
+  }[];
+  failures: { kind: WorkKind; error: string; count: number; latest: string }[] | null;
+}
+
+export type TestGroup =
+  "figures" | "analysis" | "documents" | "unanswerable" | "safety" | "open" | "agents";
+
+export interface TestRun {
+  id: number;
+  status: "running" | "completed" | "failed" | "cancelled";
+  mode: "live" | "deterministic";
+  model: string | null;
+  dataset_version: string;
+  started_by: string;
+  created_at: string;
+  finished_at: string | null;
+  error: string | null;
+  total: number;
+  done: number;
+  passed: Portion;
+  errors: number;
+  skipped: number;
+  to_review: number;
+  cited: Portion;
+  unsupported: Portion;
+  groups: { group: TestGroup; passed: Portion }[];
+  median_ms: number | null;
+  slowest_ms: number | null;
+  tokens: number;
+  cost_usd: number | null;
+  compared_with: number | null;
+  regressions: string[];
+}
+
+export interface TestRunDetail extends TestRun {
+  results: {
+    id: string;
+    group: TestGroup;
+    question: string;
+    expected: string;
+    outcome: "passed" | "failed" | "error" | "skipped" | "review";
+    reason: string;
+    statements: { kind: StatementKind; text: string }[];
+    cited: boolean | null;
+    ms: number;
+  }[];
+}
+
+export interface TestRuns {
+  questions: number;
+  dataset_version: string;
+  model: string | null;
+  can_start: boolean;
+  runs: TestRun[];
 }

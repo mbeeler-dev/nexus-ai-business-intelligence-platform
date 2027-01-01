@@ -35,3 +35,15 @@ jobs:
       - run: npx playwright install --with-deps chromium
         working-directory: frontend
       - run: scripts/test.sh
+  containers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/server-env.sh localhost owner@apex.example
+      - run: docker compose up --build --detach --wait --wait-timeout 300
+      - run: |
+          curl --fail --insecure --silent --show-error https://localhost/login --output /dev/null
+          curl --fail --insecure --silent --show-error https://localhost/api/v1/health
+      - if: failure()
+        run: docker compose logs --tail 80

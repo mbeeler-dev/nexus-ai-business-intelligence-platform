@@ -199,6 +199,6 @@ def answer(db: Session, org_id: int, question: str) -> AnswerOut:
         text=f"{metric.label} was {format_value(metric.value, metric.unit)}, {span}. "
         + _change_text(metric, result.comparison_period),
         period=period,
-        figures=metric.inputs,
+        figures=[Figure(label=metric.label, value=metric.value, unit=metric.unit), *metric.inputs],
         formula=metric.formula,
     )

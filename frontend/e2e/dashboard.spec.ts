@@ -81,12 +81,10 @@ test("charts can be read as tables", async ({ page }) => {
   await expect(page.getByRole("columnheader", { name: "Week ending" })).toBeVisible();
 });
 
-test("the demo is read-only and unbuilt modules say so", async ({ page }) => {
+test("the demo is read-only", async ({ page }) => {
   await openDemo(page);
   await expect(page.getByRole("heading", { name: "Recent decisions" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Log", exact: true })).toHaveCount(0);
-  await page.getByRole("link", { name: /AI Observatory/ }).click();
-  await expect(page.getByText("This module is not built yet.")).toBeVisible();
 });
 
 test("the theme switch changes and keeps the theme", async ({ page }) => {

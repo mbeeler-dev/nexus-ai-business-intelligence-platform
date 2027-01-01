@@ -6,10 +6,11 @@ from contextlib import asynccontextmanager
 
 import structlog
 from fastapi import APIRouter, FastAPI, Request, Response
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
-from app.ai import workforce
+from app.ai import evals, workforce
 from app.api import (
     agents,
     assistant,
@@ -18,6 +19,7 @@ from app.api import (
     integrations,
     intelligence,
     knowledge,
+    observatory,
     organization,
     research,
     workflows,
@@ -50,20 +52,25 @@ log = structlog.get_logger()
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     workforce.fail_interrupted()
+    evals.fail_interrupted()
     engine.start_up()
     yield
     engine.shut_down()
+    evals.shut_down()
     workforce.shut_down()
 
 
 app = FastAPI(
     title="NEXUS AI API",
-    version="0.5.0",
+    version="0.6.0",
     lifespan=lifespan,
     docs_url="/api/docs",
     openapi_url="/api/openapi.json",
     redoc_url=None,
 )
+
+
+app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)
 
 
 @app.middleware("http")
@@ -95,6 +102,9 @@ async def log_requests(
         ms=round((time.perf_counter() - started) * 1000, 1),
     )
     response.headers["X-Request-ID"] = request_id
+    # Answers hold business data, so neither the browser nor a proxy may keep them.
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
     return response
 
 
@@ -130,6 +140,7 @@ api.include_router(agents.router)
 api.include_router(research.router)
 api.include_router(workflows.router)
 api.include_router(integrations.router)
+api.include_router(observatory.router)
 
 
 @api.get("/health", tags=["health"])

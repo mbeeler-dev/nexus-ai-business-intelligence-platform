@@ -8,6 +8,7 @@ from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import Session
 
 from app import models as m
+from app.ai.evals import evaluate_missing
 from app.config import get_settings
 from app.db import SessionLocal
 from app.security import hash_password
@@ -76,6 +77,8 @@ def load(db: Session, *, reset: bool = False) -> bool:
     if existing:
         # Children first: the same-organization keys do not cascade.
         tables: list[type[m.OrgRow]] = [
+            m.Evaluation,
+            m.RevokedSession,
             m.Notification,
             m.WorkflowStep,
             m.ModelVersion,
@@ -180,6 +183,9 @@ def main() -> None:
             print(f"Added {install(db, org_id, owner)} example workflows.")
             db.commit()
         print(f"Trained {train_missing(db, org_id)} predictive models.")
+        db.commit()
+    if evaluate_missing(org_id):
+        print("Tested the fixed rules on the evaluation questions. See AI Observatory.")
 
 
 if __name__ == "__main__":

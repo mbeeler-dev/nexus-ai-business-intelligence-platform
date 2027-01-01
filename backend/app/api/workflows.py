@@ -16,6 +16,7 @@ from sqlalchemy.dialects.postgresql import distinct_on
 from app.api.agents import visible
 from app.api.assistant import owner_key, provider_for
 from app.api.deps import DB, Analyst, Viewer
+from app.db import confine
 from app.integrations import vault
 from app.integrations.connectors import CARRIERS, CONNECTORS, sign
 from app.models import (
@@ -622,6 +623,7 @@ def receive(
     expected = sign(secret, x_nexus_timestamp, body)
     if not compare_digest(expected.encode(), x_nexus_signature.encode()):
         raise refused
+    confine(db, workflow.org_id)
     # After the signature, so that strangers can't use up the allowance.
     throttle(f"hook:{workflow_id}", "Too many calls. Try again later.", limit=60)
     # Without a key of its own, the same signed message still counts only once.
