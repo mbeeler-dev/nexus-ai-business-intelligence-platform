@@ -37,7 +37,7 @@ function EmergencyStop({ paused }: { paused: boolean }) {
         className={cn(!paused && "text-destructive")}
       >
         {paused ? <Play /> : <OctagonX />}
-        {paused ? "Let agents work again" : "Stop all agents"}
+        {paused ? "Let automation run again" : "Stop all automation"}
       </Button>
       <p role="alert" className="mt-1 text-[13px] text-destructive empty:hidden">
         {change.error?.message}
@@ -309,7 +309,7 @@ export function WorkforceView() {
       </div>
       {paused && (
         <p role="status" className="rounded-xl border border-warning/40 px-5 py-3 text-sm">
-          All agents are stopped. Nothing runs and no action can be approved until an administrator
+          Automation is stopped. No agent or workflow runs, and no action can be approved until an administrator
           turns them back on.
         </p>
       )}

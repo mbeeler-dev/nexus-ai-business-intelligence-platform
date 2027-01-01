@@ -4,6 +4,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
 import { AgentStatus } from "@/components/dashboard/agent-status";
 import { AskBar } from "@/components/dashboard/ask-bar";
+import { AutomationStatus } from "@/components/dashboard/automation-status";
 import { CategoryCard } from "@/components/dashboard/category-card";
 import { ChannelCard } from "@/components/dashboard/channel-card";
 import { Decisions } from "@/components/dashboard/decisions";
@@ -121,7 +122,10 @@ export function CommandCenter() {
         </div>
       </div>
 
-      <AgentStatus />
+      <div className="grid gap-4 xl:grid-cols-2">
+        <AgentStatus />
+        <AutomationStatus />
+      </div>
     </div>
   );
 }

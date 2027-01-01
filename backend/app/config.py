@@ -34,6 +34,17 @@ class Settings(BaseSettings):
         "www.nhtsa.gov",
         "www.federalreserve.gov",
     ]
+    # Encrypts saved service keys. Without it, no service or webhook can be connected.
+    encryption_key: SecretStr | None = Field(default=None, min_length=32)
+    # Shares rate limits between several API processes. Without it, each process counts alone.
+    redis_url: str | None = None
+    # The Google sign-in app that Gmail, Sheets and Analytics use.
+    google_client_id: str | None = None
+    google_client_secret: SecretStr | None = None
+    # Where people open NEXUS. Google sends them back here.
+    public_url: str = "http://localhost:3000"
+    # Where outgoing webhooks may be sent. Exact host names, over HTTPS only.
+    webhook_hosts: list[str] = []
     model_dir: Path = Path(__file__).resolve().parents[1] / ".models"
 
     @model_validator(mode="after")

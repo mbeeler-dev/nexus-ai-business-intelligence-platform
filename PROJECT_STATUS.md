@@ -1,6 +1,6 @@
 # Project status
 
-**Phase 4 of 6 is built and tested, except for a run against a real AI model.** Last updated December 31, 2026.
+**Phase 5 of 6 is built and tested, except against a real AI model and real service accounts.** Last updated January 1, 2027.
 
 ## Completed
 
@@ -57,14 +57,31 @@
 - Simulation Lab: seven business inputs and two adjustable assumptions, break-even, return on added spending, sensitivity and 5,000 simulated years
 - Six new read-only tools, so the assistant and agents can use these results
 
+### Phase 5: workflows and integrations
+
+- Workflow Studio: drag-and-drop canvas, the same connections from the keyboard, live checks, drafts and protection against overwriting someone else's change
+- Triggers by hand, schedule with time zone, signed webhook and CSV import
+- 13 data sources, filters, sorting, grouping, conditions, AI steps, approvals, actions and notifications
+- Retries, a separate path for failures, cancelling, and continuing a failed run from where it stopped
+- Run history with each step's rows, text, tries, deliveries, model, tokens and cost
+- Six working example workflows, also available as templates
+- Runs that start once per key and actions that are never repeated
+- Every action behind an approval that shows its exact content and account
+- CSV import for leads, expenses and stock counts, with a preview and all-or-nothing saving
+- Connectors for Gmail, Google Sheets, Google Analytics, Shopify, HubSpot, Slack, Stripe and webhooks, connected only after a successful test
+- Encrypted service keys, and Google sign-in through OAuth with PKCE
+- Notifications in the header, and workflow counts with labelled time estimates on the Command Center
+- One emergency stop for agents and workflows
+- Optional Redis for request limits
+
 ## Test results
 
-December 31, 2026, on Ubuntu 24.04 with PostgreSQL 16, Python 3.13 and Node 22, from a clean copy using `scripts/setup.sh` and `scripts/test.sh`:
+January 1, 2027, on Ubuntu 24.04 with PostgreSQL 16, Python 3.13 and Node 22, from a clean copy set up with `scripts/setup.sh`, running the same checks as `scripts/test.sh`:
 
 | Check | Result |
 | --- | --- |
-| Backend tests | 201 passed |
-| Browser tests | 24 passed (20 desktop, 4 phone) |
+| Backend tests | 280 passed |
+| Browser tests | 32 passed (27 desktop, 5 phone) |
 | Ruff, mypy strict, ESLint, TypeScript | Clean |
 | Migration matches models | Yes |
 
@@ -118,30 +135,35 @@ Settings were tuned on these same questions, so the scores are optimistic. Hybri
 - Price response in the Simulation Lab is an assumption, because prices never changed in the records. Uncertain inputs are drawn separately, though in reality they move together.
 - The figure check compares numbers, not meaning. A sentence can misread its source and still pass.
 - The instruction filter matches known patterns and will miss others.
-- **Approved emails are not sent.** No email service is connected, and the approval says so. Logging a decision is the only action that is carried out.
+- **No real service account has been connected.** All eight connectors were tested against simulated replies written from each service's documentation or from memory. Expect to correct details, above all for Shopify's sign-in and HubSpot's account check, which could not be looked up.
+- Until Gmail is connected, approved emails are not sent, and the approval says so.
+- Orders can't be imported from CSV. Leads, expenses and stock counts can.
+- A workflow needs the API to be running. If a schedule was missed, it runs once afterwards, not once for each missed time.
+- Without a model, workflow AI steps follow rules: agents use fixed lookups, sorting uses your keywords, and drafts fill in your text.
+- Time savings are a person's own estimate for each workflow, never measured.
 - Without a model, agents are chosen by matching words, and only critical alerts lead to proposals.
 - The per-agent "Verified" count measures whether figures match their sources, not whether the advice is good.
-- Runs execute inside one API process, two at a time. A restart fails unfinished runs.
+- Runs execute inside one API process, two at a time. A restart fails unfinished agent runs. Workflow runs continue.
 - Page fetching was tested on allowed GitHub pages. The default research sites could not be reached from the development environment.
 - Research pages are saved copies and don't refresh by themselves. Adding the same address again updates one.
 - Live answers appear all at once, without streaming, and can take up to two minutes per model call.
 - Scanned PDFs are refused, because there is no text recognition. Search is tuned for English.
-- Workflow Studio, Integrations and AI Observatory are not built. They open a page that states the planned phase and scope.
-- The dashboard shows no workflow status or time savings, because nothing produces them yet.
+- AI Observatory is not built. It opens a page that states the planned phase and scope.
 - Setup has not been run on an Apple Silicon Mac.
-- Rate limiting is held in memory, so it covers one API process.
+- Rate limiting is held in memory unless Redis is set up. Agents and workflows need a single API process.
 - Signing out clears the browser's cookie. A copied token stays valid until it expires (8 hours) or the user is deactivated.
 - Users can only be created by the seed command.
 - Amounts are always shown in US dollars.
 - shadcn components were written by hand to its conventions, because its registry was unreachable during development.
 - `npm install` prints peer warnings, because Next.js's ESLint plugins do not list ESLint 10 yet. Linting works.
 
-## Next: phase 5
+## Next: phase 6
 
-1. Workflow Studio: drag-and-drop builder, templates, scheduling and run history
-2. Integrations, starting with CSV import, marked connected only after a real test
-3. External actions tied to approvals, and Redis for shared queues and limits
+1. AI Observatory: model calls, cost, speed, failures and answer quality over time
+2. A fixed evaluation set and regression tests for the assistant and agents
+3. Security hardening, including row-level security, and performance work
+4. Public deployment and portfolio material
 
-Still open from phases 2 and 3: a run against a real AI model, once an API key is set up.
+Still open: a run against a real AI model, and a test of each connector with a real account.
 
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) has the full phase plan.

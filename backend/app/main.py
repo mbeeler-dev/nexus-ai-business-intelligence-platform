@@ -15,10 +15,12 @@ from app.api import (
     assistant,
     auth,
     dashboard,
+    integrations,
     intelligence,
     knowledge,
     organization,
     research,
+    workflows,
 )
 from app.api.deps import DB
 from app.config import get_settings
@@ -28,6 +30,7 @@ from app.services.forecast import NotEnoughHistory
 from app.services.metrics import EmptyRange, NoBusinessData
 from app.services.parsing import MAX_BYTES
 from app.services.predictions import NotTrained
+from app.workflows import engine
 
 structlog.configure(
     processors=[
@@ -47,13 +50,15 @@ log = structlog.get_logger()
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     workforce.fail_interrupted()
+    engine.start_up()
     yield
+    engine.shut_down()
     workforce.shut_down()
 
 
 app = FastAPI(
     title="NEXUS AI API",
-    version="0.4.0",
+    version="0.5.0",
     lifespan=lifespan,
     docs_url="/api/docs",
     openapi_url="/api/openapi.json",
@@ -123,6 +128,8 @@ api.include_router(knowledge.router)
 api.include_router(assistant.router)
 api.include_router(agents.router)
 api.include_router(research.router)
+api.include_router(workflows.router)
+api.include_router(integrations.router)
 
 
 @api.get("/health", tags=["health"])

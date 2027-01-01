@@ -362,12 +362,29 @@ export interface AgentTask {
   finished_at: string | null;
 }
 
+export interface PlannedAction {
+  node: string;
+  label: string;
+  action: string;
+  account: string | null;
+  items: { to: string; subject: string; body: string; rows: Row[] }[];
+}
+
 export interface Approval {
   id: number;
-  run_id: number;
+  /** One of these two says what asked. */
+  run_id: number | null;
+  workflow_run_id: number | null;
   agent: string;
-  action: Action;
-  payload: { action: Action; title: string; text: string; recipient: string };
+  payload:
+    | { action: Action; title: string; text: string; recipient: string }
+    | {
+        action: "workflow";
+        workflow_id: number;
+        title: string;
+        text: string;
+        actions: PlannedAction[];
+      };
   status: "pending" | "approved" | "rejected" | "expired";
   created_at: string;
   expires_at: string;
@@ -620,4 +637,175 @@ export interface Simulation {
     reason: string;
   }[];
   limitations: string[];
+}
+
+// --- Workflows -------------------------------------------------------------------------
+
+export type Row = Record<string, string | number | boolean | null>;
+export type Branch = "next" | "yes" | "no" | "error";
+export type StepKind =
+  "trigger" | "data" | "transform" | "condition" | "ai" | "approval" | "action" | "notify";
+
+/** The settings of one step. Which ones exist depends on its type; the API checks them. */
+export interface Step {
+  id: string;
+  type: StepKind;
+  label: string;
+  position: { x: number; y: number };
+  [setting: string]: unknown;
+}
+
+export interface WorkflowGraph {
+  nodes: Step[];
+  edges: { source: string; target: string; branch: Branch }[];
+}
+
+export interface Problem {
+  node: string | null;
+  message: string;
+}
+
+export interface WorkflowRun {
+  id: number;
+  workflow_id: number;
+  version: number;
+  trigger: string;
+  status: "queued" | "running" | "waiting" | "completed" | "failed" | "cancelled";
+  cancel_requested: boolean;
+  requested_by: string;
+  mode: "deterministic" | "live";
+  error: string | null;
+  created_at: string;
+  finished_at: string | null;
+}
+
+export interface Workflow {
+  id: number;
+  name: string;
+  description: string;
+  graph: WorkflowGraph;
+  version: number;
+  enabled: boolean;
+  template: string | null;
+  minutes_saved: number | null;
+  next_run_at: string | null;
+  has_webhook_secret: boolean;
+  saved_by: string;
+  updated_at: string;
+  problems: Problem[];
+  last_run: WorkflowRun | null;
+}
+
+export interface StepRun {
+  node: string;
+  status: "running" | "waiting" | "completed" | "failed" | "skipped";
+  branch: Branch | null;
+  attempts: number;
+  output: {
+    rows?: Row[];
+    text?: string;
+    note?: string;
+    agent_run_id?: number;
+    approval_id?: number;
+    deliveries?: { to: string; status: string; result: string | null }[];
+  };
+  error: string | null;
+  model: string | null;
+  input_tokens: number;
+  output_tokens: number;
+  cost_usd: number | null;
+  started_at: string;
+  finished_at: string | null;
+}
+
+export interface WorkflowRunDetail {
+  run: WorkflowRun;
+  graph: WorkflowGraph;
+  steps: StepRun[];
+}
+
+export interface Catalog {
+  sources: {
+    key: string;
+    title: string;
+    description: string;
+    fields: Record<string, string>;
+    service: string | null;
+    ready: boolean;
+  }[];
+  actions: { key: string; service: string | null; account: string | null }[];
+  templates: { key: string; name: string; description: string }[];
+  mode: "deterministic" | "live";
+}
+
+export interface Notification {
+  id: number;
+  workflow_id: number;
+  workflow_run_id: number;
+  title: string;
+  text: string;
+  created_at: string;
+}
+
+export interface Automation {
+  workflows: number;
+  enabled: number;
+  in_progress: number;
+  completed: number;
+  failed: number;
+  minutes_saved: number | null;
+  without_estimate: number;
+}
+
+// --- Integrations ----------------------------------------------------------------------
+
+export interface Connector {
+  key: string;
+  title: string;
+  description: string;
+  setup: string;
+  inputs: { name: string; label: string; secret: boolean; hint: string }[];
+  google: boolean;
+  blocked: string | null;
+  connection: {
+    status: "connected" | "failed";
+    account: string | null;
+    error: string | null;
+    connected_by: string;
+    tested_at: string;
+  } | null;
+}
+
+export interface ImportKind {
+  kind: string;
+  title: string;
+  effect: string;
+  columns: string[];
+  example: string;
+}
+
+export interface ImportPreview {
+  rows: number;
+  added: number;
+  updated: number;
+  unchanged: number;
+  problems: { line: number; message: string }[];
+  problem_count: number;
+  sample: Row[];
+}
+
+export interface Integrations {
+  local_records: number;
+  connectors: Connector[];
+  imports: ImportKind[];
+  history: {
+    id: number;
+    kind: string;
+    filename: string;
+    added: number;
+    updated: number;
+    unchanged: number;
+    imported_by: string;
+    created_at: string;
+  }[];
 }

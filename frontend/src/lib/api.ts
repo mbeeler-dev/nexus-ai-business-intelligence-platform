@@ -1,6 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
 
-import type { Approval, AssistantStatus, DataProfile, Me, RunDetail, Workforce } from "./types";
+import type {
+  Approval,
+  AssistantStatus,
+  Catalog,
+  DataProfile,
+  Me,
+  RunDetail,
+  Workflow,
+  WorkflowRunDetail,
+  Workforce,
+} from "./types";
 
 export class ApiError extends Error {
   constructor(
@@ -75,4 +85,20 @@ export const useRun = (id: number | null) =>
     queryFn: () => api<RunDetail>(`/runs/${id}`),
     enabled: id !== null,
     refetchInterval: (query) => (query.state.data?.run.finished_at ? false : 700),
+  });
+
+export const useWorkflows = () =>
+  useQuery({ queryKey: ["workflows"], queryFn: () => api<Workflow[]>("/workflows") });
+
+export const useCatalog = () =>
+  useQuery({ queryKey: ["workflow-catalog"], queryFn: () => api<Catalog>("/workflows/catalog") });
+
+/** Follows a workflow run. One that waits for a person is asked about less often. */
+export const useWorkflowRun = (id: number | null) =>
+  useQuery({
+    queryKey: ["workflow-run", id],
+    queryFn: () => api<WorkflowRunDetail>(`/workflow-runs/${id}`),
+    enabled: id !== null,
+    refetchInterval: ({ state }) =>
+      state.data?.run.finished_at ? false : state.data?.run.status === "waiting" ? 5000 : 700,
   });

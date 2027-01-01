@@ -45,18 +45,7 @@ export const NAVIGATION: { group: string; modules: Module[] }[] = [
   {
     group: "Build",
     modules: [
-      {
-        slug: "workflows",
-        title: "Workflow Studio",
-        icon: Workflow,
-        planned: {
-          phase: 5,
-          scope: [
-            "Drag-and-drop builder with triggers, branches and approvals",
-            "Six working templates, scheduling and execution history",
-          ],
-        },
-      },
+      { slug: "workflows", title: "Workflow Studio", icon: Workflow },
       { slug: "knowledge", title: "Knowledge Base", icon: BookOpen },
       { slug: "simulation", title: "Simulation Lab", icon: FlaskConical },
     ],
@@ -74,18 +63,7 @@ export const NAVIGATION: { group: string; modules: Module[] }[] = [
           scope: ["Latency, tokens, cost and citation checks", "Regression tests on a fixed set"],
         },
       },
-      {
-        slug: "integrations",
-        title: "Integrations",
-        icon: Plug,
-        planned: {
-          phase: 5,
-          scope: [
-            "CSV import first, then OAuth connections",
-            "Marked connected only after a successful test",
-          ],
-        },
-      },
+      { slug: "integrations", title: "Integrations", icon: Plug },
       { slug: "settings", title: "Settings", icon: Settings },
     ],
   },

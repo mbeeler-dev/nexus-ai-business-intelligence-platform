@@ -9,6 +9,7 @@ import { useTheme } from "next-themes";
 import { type ReactNode, useState } from "react";
 
 import { Logo } from "@/components/logo";
+import { Notifications } from "@/components/notifications";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/card";
 import { Sheet } from "@/components/ui/sheet";
@@ -171,7 +172,8 @@ export function AppShell({ children }: { children: ReactNode }) {
             <span className="max-sm:hidden">Data through {formatDay(profile.history.end)}</span>
           )}
         </p>
-        <div className="ml-auto">
+        <div className="ml-auto flex">
+          <Notifications />
           <ThemeToggle />
         </div>
       </header>

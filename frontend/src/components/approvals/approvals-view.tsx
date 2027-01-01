@@ -9,9 +9,11 @@ import { Button } from "@/components/ui/button";
 import { Card, QueryState } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
+import { RowTable } from "@/components/workflows/runs";
+import { ACTIONS as WORKFLOW_ACTIONS } from "@/components/workflows/steps";
 import { api, useApprovals, useMe, useWorkforce } from "@/lib/api";
 import { formatMoment } from "@/lib/format";
-import type { Action, Approval } from "@/lib/types";
+import type { Action, Approval, PlannedAction } from "@/lib/types";
 
 const ACTIONS: Record<Action, { label: string; effect: string }> = {
   log_decision: {
@@ -20,8 +22,7 @@ const ACTIONS: Record<Action, { label: string; effect: string }> = {
   },
   send_email: {
     label: "Send an email",
-    effect:
-      "No email service is connected yet, so approving records your answer but sends nothing.",
+    effect: "Approving sends this from the connected Gmail account. Without one, nothing is sent.",
   },
 };
 const STATUS = {
@@ -31,8 +32,40 @@ const STATUS = {
   expired: "text-warning",
 };
 
+/** Everything a workflow would do, in full, because that is what gets approved. */
+function Planned({ planned }: { planned: PlannedAction }) {
+  const { action, account, items } = planned;
+  return (
+    <div className="mt-3 rounded-lg border" data-testid="planned">
+      <p className="px-4 py-2.5 text-[13px]">
+        <span className="font-medium">{WORKFLOW_ACTIONS[action]}</span>
+        {items.length !== 1 && `, ${items.length} times`}
+        {action !== "log_decision" &&
+          (account ? (
+            <span className="text-muted-foreground"> · using {account}</span>
+          ) : (
+            <span className="text-warning">
+              {" "}
+              · the service is not connected, so nothing would be sent
+            </span>
+          ))}
+      </p>
+      <ul className="max-h-96 divide-y overflow-y-auto border-t">
+        {items.map((item, i) => (
+          <li key={i} className="px-4 py-3 text-sm">
+            {item.to && <p className="text-[13px] text-muted-foreground">To: {item.to}</p>}
+            {item.subject && <p className="font-medium">{item.subject}</p>}
+            <p className="break-words whitespace-pre-line">{item.body}</p>
+            {item.rows.length > 0 && <RowTable rows={item.rows} label="Rows that are sent" all />}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function Request({ approval, canDecide }: { approval: Approval; canDecide: boolean }) {
-  const { id, action, payload, status, agent, run_id } = approval;
+  const { id, payload, status, agent, run_id, workflow_run_id } = approval;
   const [note, setNote] = useState("");
   const { data: workforce } = useWorkforce();
   const queryClient = useQueryClient();
@@ -50,9 +83,23 @@ function Request({ approval, canDecide }: { approval: Approval; canDecide: boole
       <div className="px-5 py-4">
         <p className="flex flex-wrap justify-between gap-x-4 text-[13px] text-muted-foreground">
           <span>
-            {ACTIONS[action].label} · {by} agent ·{" "}
-            <Link href={`/workforce?run=${run_id}`} className="text-primary-text underline">
-              Run {run_id}
+            {payload.action === "workflow" ? (
+              "Workflow"
+            ) : (
+              <>
+                {ACTIONS[payload.action].label} · {by} agent
+              </>
+            )}{" "}
+            ·{" "}
+            <Link
+              href={
+                payload.action === "workflow"
+                  ? `/workflows?id=${payload.workflow_id}&run=${workflow_run_id}`
+                  : `/workforce?run=${run_id}`
+              }
+              className="text-primary-text underline"
+            >
+              Run {workflow_run_id ?? run_id}
             </Link>
           </span>
           {status === "pending" ? (
@@ -67,8 +114,12 @@ function Request({ approval, canDecide }: { approval: Approval; canDecide: boole
           )}
         </p>
         <h2 className="mt-2 text-[15px] font-semibold">{payload.title}</h2>
-        {payload.recipient && <p className="mt-1 text-sm">To: {payload.recipient}</p>}
+        {payload.action !== "workflow" && payload.recipient && (
+          <p className="mt-1 text-sm">To: {payload.recipient}</p>
+        )}
         <p className="mt-1 text-sm whitespace-pre-line">{payload.text}</p>
+        {payload.action === "workflow" &&
+          payload.actions.map((planned) => <Planned key={planned.node} planned={planned} />)}
         {approval.note && <p className="mt-2 text-[13px]">Note: {approval.note}</p>}
         {approval.result && (
           <p className="mt-2 text-[13px] text-muted-foreground">{approval.result}</p>
@@ -76,7 +127,11 @@ function Request({ approval, canDecide }: { approval: Approval; canDecide: boole
       </div>
       {status === "pending" && (
         <div className="border-t px-5 py-3.5">
-          <p className="text-[13px] text-muted-foreground">{ACTIONS[action].effect}</p>
+          <p className="text-[13px] text-muted-foreground">
+            {payload.action === "workflow"
+              ? "Approving does exactly what is shown here, once. Rejecting takes the “no” path."
+              : ACTIONS[payload.action].effect}
+          </p>
           {canDecide ? (
             <div className="mt-3 flex flex-wrap gap-2">
               <Input
@@ -124,7 +179,7 @@ export function ApprovalsView() {
         <div>
           <h1 className="text-xl font-semibold">Approval Center</h1>
           <p className="mt-1 text-[13px] text-muted-foreground">
-            Agents can only propose. Each action waits here for a person, for up to 72 hours.
+            Agents and workflows can only propose. Each action waits here for a person’s answer.
           </p>
         </div>
         <Segmented
@@ -148,7 +203,7 @@ export function ApprovalsView() {
             <p className="mt-1 text-muted-foreground">
               {me?.role === "viewer"
                 ? "Runs started from a viewer or demo account can't request actions."
-                : "Requests appear when an agent's findings call for an action."}{" "}
+                : "Requests appear when an agent or a workflow wants to act."}{" "}
               <Link href="/workforce" className="text-primary-text underline">
                 Open the AI Workforce
               </Link>

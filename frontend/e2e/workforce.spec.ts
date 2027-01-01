@@ -14,7 +14,7 @@ test("a visitor runs the agents and replays the recorded events", async ({ page 
   await openDemo(page);
   await page.getByRole("link", { name: "AI Workforce" }).click();
   await expect(page.getByTestId("mode")).toContainText("No AI in use");
-  await expect(page.getByRole("button", { name: "Stop all agents" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Stop all automation" })).toHaveCount(0);
 
   await runAgents(page, "Which campaigns waste ad spend?");
   await expect(page.getByTestId("report")).toContainText("Paid Social");
@@ -50,7 +50,7 @@ test("a visitor runs the agents and replays the recorded events", async ({ page 
 test("an owner's run asks for approval and a rejected action is recorded", async ({ page }) => {
   await openAsOwner(page);
   await page.getByRole("link", { name: "AI Workforce" }).click();
-  await expect(page.getByRole("button", { name: "Stop all agents" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop all automation" })).toBeVisible();
   await runAgents(page, "Give me an overview of the business");
 
   await page.getByRole("link", { name: "Approval Center" }).click();

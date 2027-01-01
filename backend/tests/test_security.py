@@ -13,7 +13,14 @@ from app.security import COOKIE
 from tests.conftest import sign_in
 
 LOGIN = "/api/v1/auth/login"
-PUBLIC = {"/api/v1/health", "/api/v1/auth/login", "/api/v1/auth/demo", "/api/v1/auth/logout"}
+PUBLIC = {
+    "/api/v1/health",
+    "/api/v1/auth/login",
+    "/api/v1/auth/demo",
+    "/api/v1/auth/logout",
+    # Checks a signature instead. See test_workflows.py.
+    "/api/v1/hooks/{workflow_id}",
+}
 
 
 def test_every_other_endpoint_needs_a_session(client):

@@ -507,13 +507,40 @@ class EventOut(BaseModel):
     created_at: datetime
 
 
+class PlannedItem(BaseModel):
+    """One email, message or record, exactly as it will go out."""
+
+    to: str
+    subject: str
+    body: str
+    rows: list[dict[str, Any]]
+
+
+class PlannedAction(BaseModel):
+    node: str
+    label: str
+    action: str
+    # The connected account it will use. None when nothing is connected.
+    account: str | None
+    items: list[PlannedItem]
+
+
+class WorkflowRequest(BaseModel):
+    action: Literal["workflow"]
+    workflow_id: int
+    title: str
+    text: str
+    actions: list[PlannedAction]
+
+
 class ApprovalOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
-    run_id: int
+    # One of these two says where it came from.
+    run_id: int | None
+    workflow_run_id: int | None
     agent: str
-    action: Action
-    payload: Proposal
+    payload: Annotated[Proposal | WorkflowRequest, Field(discriminator="action")]
     status: Literal["pending", "approved", "rejected", "expired"]
     created_at: datetime
     expires_at: datetime
@@ -866,3 +893,89 @@ class SimulationOut(BaseModel):
     sensitivity: list[Sensitivity]
     assumptions: list[Assumption]
     limitations: list[str]
+
+
+# --- Integrations -------------------------------------------------------------------------
+
+
+class ImportProblem(BaseModel):
+    line: int
+    message: str
+
+
+class ImportPreview(BaseModel):
+    rows: int
+    added: int
+    updated: int
+    unchanged: int
+    # The first few; the count covers all.
+    problems: list[ImportProblem]
+    problem_count: int
+    sample: list[dict[str, Any]]
+
+
+class ImportOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    kind: str
+    filename: str
+    added: int
+    updated: int
+    unchanged: int
+    imported_by: str
+    created_at: datetime
+
+
+class ImportKindOut(BaseModel):
+    kind: str
+    title: str
+    effect: str
+    columns: list[str]
+    example: str
+
+
+class ConnectorInput(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    name: str
+    label: str
+    secret: bool
+    hint: str
+
+
+class ConnectionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    status: Literal["connected", "failed"]
+    account: str | None
+    error: str | None
+    connected_by: str
+    tested_at: datetime
+
+
+class ConnectorOut(BaseModel):
+    key: str
+    title: str
+    description: str
+    setup: str
+    inputs: list[ConnectorInput]
+    google: bool
+    # Why it can't be connected on this server yet. None when it can.
+    blocked: str | None
+    connection: ConnectionOut | None
+
+
+class IntegrationsOut(BaseModel):
+    # Counted while answering, so it shows the database really can be read.
+    local_records: int
+    connectors: list[ConnectorOut]
+    imports: list[ImportKindOut]
+    history: list[ImportOut]
+
+
+class ConnectIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    values: dict[str, Annotated[str, StringConstraints(max_length=600)]] = {}
+
+
+class ConnectOut(BaseModel):
+    # Set when the person has to sign in at the service first.
+    sign_in: str | None = None

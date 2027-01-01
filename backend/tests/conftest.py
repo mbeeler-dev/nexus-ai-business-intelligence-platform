@@ -8,7 +8,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 from alembic.config import Config
-from sqlalchemy import create_engine, make_url, text
+from sqlalchemy import create_engine, make_url, select, text
 
 URL = make_url(
     os.environ.get("NEXUS_TEST_DATABASE_URL", "postgresql+psycopg://localhost:5432/nexus_test")
@@ -23,6 +23,11 @@ os.environ.update(
     NEXUS_DEMO_MODE="true",
     NEXUS_LOG_LEVEL="ERROR",
     NEXUS_AI_PROVIDER="none",
+    NEXUS_ENCRYPTION_KEY="0" * 64,
+    NEXUS_GOOGLE_CLIENT_ID="test-client",
+    NEXUS_GOOGLE_CLIENT_SECRET="test-secret",
+    NEXUS_WEBHOOK_HOSTS='["hooks.example.com"]',
+    NEXUS_REDIS_URL="",
 )
 
 from fastapi.testclient import TestClient  # noqa: E402
@@ -35,6 +40,7 @@ from app.main import app  # noqa: E402
 from app.seed.generate import generate  # noqa: E402
 from app.seed.load import load, load_documents  # noqa: E402
 from app.services.predictions import train_missing  # noqa: E402
+from app.workflows.templates import install  # noqa: E402
 
 BACKEND = Path(__file__).parents[1]
 
@@ -44,7 +50,13 @@ def database() -> Iterator[None]:
     server = create_engine(URL.set(database="postgres"), isolation_level="AUTOCOMMIT")
     with server.connect() as connection:
         connection.execute(text(f"drop database if exists {URL.database} with (force)"))
-        connection.execute(text(f"create database {URL.database}"))
+        # Parts of the suite that run at the same time can copy one finished test database.
+        template = os.environ.get("NEXUS_TEST_TEMPLATE", "template1")
+        connection.execute(text(f'create database {URL.database} template "{template}"'))
+    if template != "template1":
+        yield
+        engine.dispose()
+        return
     config = Config(BACKEND / "alembic.ini")
     config.set_main_option("script_location", str(BACKEND / "alembic"))
     command.upgrade(config, "head")
@@ -52,6 +64,8 @@ def database() -> Iterator[None]:
         load(db)
         load_documents(db)
         train_missing(db, 1)
+        owner = db.scalars(select(m.User.id).where(m.User.email == "owner@apex.example")).one()
+        install(db, 1, owner)
         _load_rival(db)
     yield
     engine.dispose()

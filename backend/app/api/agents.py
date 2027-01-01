@@ -10,7 +10,16 @@ from app.ai.agents import AGENTS, SPECIALISTS, output_schema
 from app.ai.tools import TOOLS
 from app.api.assistant import owner_key, provider_for
 from app.api.deps import DB, Admin, Viewer
-from app.models import AgentSetting, AgentTask, Approval, AuditLog, Organization, Run, RunEvent
+from app.models import (
+    AgentSetting,
+    AgentTask,
+    Approval,
+    AuditLog,
+    Organization,
+    Run,
+    RunEvent,
+    WorkflowRun,
+)
 from app.schemas import (
     AgentOut,
     AgentSettingsIn,
@@ -28,24 +37,38 @@ from app.schemas import (
 )
 from app.security import roles_up_to, throttle
 from app.services import approvals
+from app.workflows import engine
 
 router = APIRouter(tags=["agents"])
 MAX_ACTIVE_RUNS = 5
 
 
-def _visible(request: Request, user: Viewer) -> Any:
+def visible(request: Request, user: Viewer, runs: type[Run | WorkflowRun]) -> Any:
     """Which runs this user may see. Results can quote anything the person who asked could read,
     so they stay with that role and above. Demo visitors only see their own."""
     key = owner_key(request, user)
     if key.startswith("session:"):
-        mine = Run.owner_key == key
+        mine = runs.owner_key == key
     else:
         mine = or_(
-            Run.owner_key == key,
-            ~Run.owner_key.startswith("session:")
-            & Run.access_role.in_(roles_up_to(user.role)),
-        )  # fmt: skip
-    return (Run.org_id == user.org_id) & mine
+            runs.owner_key == key,
+            ~runs.owner_key.startswith("session:") & runs.access_role.in_(roles_up_to(user.role)),
+        )
+    return (runs.org_id == user.org_id) & mine
+
+
+def _visible(request: Request, user: Viewer) -> Any:
+    return visible(request, user, Run)
+
+
+def _visible_approvals(request: Request, user: Viewer) -> Any:
+    """Approvals are as visible as the run that asked, whichever kind it is."""
+    return (Approval.org_id == user.org_id) & or_(
+        Approval.run_id.in_(select(Run.id).where(visible(request, user, Run))),
+        Approval.workflow_run_id.in_(
+            select(WorkflowRun.id).where(visible(request, user, WorkflowRun))
+        ),
+    )
 
 
 def _run(db: DB, request: Request, user: Viewer, run_id: int) -> Run:
@@ -151,7 +174,8 @@ def list_agents(request: Request, user: Viewer, db: DB) -> WorkforceOut:
 
 @router.post("/agents/pause", status_code=204)
 def pause(body: PauseIn, user: Admin, db: DB) -> None:
-    """The emergency stop. Running agents notice before their next tool or model call."""
+    """The emergency stop, for agents and workflows. Both notice before their next step, tool or
+    model call, and before each thing they send."""
     db.get_one(Organization, user.org_id).agents_paused = body.paused
     _audit(db, user, "agents.stop" if body.paused else "agents.resume")
     db.commit()
@@ -258,8 +282,7 @@ def list_approvals(request: Request, user: Viewer, db: DB) -> Sequence[Approval]
     db.commit()
     return db.scalars(
         select(Approval)
-        .join(Run, (Run.org_id == Approval.org_id) & (Run.id == Approval.run_id))
-        .where(_visible(request, user))
+        .where(_visible_approvals(request, user))
         .order_by((Approval.status == "pending").desc(), Approval.id.desc())
         .limit(100)
     ).all()
@@ -270,9 +293,7 @@ def decide_approval(
     approval_id: int, body: ApprovalIn, request: Request, user: Admin, db: DB
 ) -> Approval:
     approval = db.scalar(
-        select(Approval)
-        .join(Run, (Run.org_id == Approval.org_id) & (Run.id == Approval.run_id))
-        .where(Approval.id == approval_id, _visible(request, user))
+        select(Approval).where(Approval.id == approval_id, _visible_approvals(request, user))
     )
     if approval is None:
         raise HTTPException(404, "Request not found.")
@@ -280,5 +301,13 @@ def decide_approval(
         approvals.decide(db, user, approval, body.approve, body.note)
     except approvals.CannotDecide as error:
         raise HTTPException(409, str(error)) from error
-    db.commit()
+    # Only a saved decision may have effects outside this transaction.
+    if approval.workflow_run_id is not None:
+        run_id = engine.settle(db, approval)
+        db.commit()
+        engine.submit(run_id)
+    else:
+        db.commit()
+        if approval.status == "approved" and approval.action == "send_email":
+            approvals.send_email(db, approval)
     return approval

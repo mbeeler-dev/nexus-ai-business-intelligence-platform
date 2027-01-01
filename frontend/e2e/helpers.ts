@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import { expect, type Page } from "@playwright/test";
+import { type Cookie, expect, type Page } from "@playwright/test";
 
 export async function openDemo(page: Page) {
   await page.goto("/login");
@@ -9,8 +9,16 @@ export async function openDemo(page: Page) {
   await expect(page.getByTestId("metric-net_revenue")).toHaveText(/\$/);
 }
 
-/** Signs in with the owner account that setup.sh wrote to .env. */
+let session: Cookie[] = [];
+
+/** Signs in with the owner account that setup.sh wrote to .env. Once, as sign-ins are limited. */
 export async function openAsOwner(page: Page) {
+  if (session.length) {
+    await page.context().addCookies(session);
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: "Command Center" })).toBeVisible();
+    return;
+  }
   const env = readFileSync("../.env", "utf8");
   const read = (name: string) => env.match(new RegExp(`^${name}=(.*)$`, "m"))?.[1];
   await page.goto("/login");
@@ -18,4 +26,5 @@ export async function openAsOwner(page: Page) {
   await page.getByLabel("Password").fill(read("NEXUS_ADMIN_PASSWORD") ?? "");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("heading", { name: "Command Center" })).toBeVisible();
+  session = await page.context().cookies();
 }

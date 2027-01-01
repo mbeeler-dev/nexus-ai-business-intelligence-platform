@@ -7,6 +7,7 @@ from typing import Any
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
+    JSON,
     CheckConstraint,
     Computed,
     DateTime,
@@ -442,15 +443,20 @@ class RunEvent(OrgRow):
 
 
 class Approval(OrgRow):
-    """An action an agent proposed. Nothing happens until a person approves it, once."""
+    """An action an agent or a workflow asks for. Nothing happens until a person approves it,
+    once."""
 
     __tablename__ = "approvals"
     __table_args__ = (
         same_org_fk("run_id", "runs", cascade=True),
+        same_org_fk("workflow_run_id", "workflow_runs", cascade=True),
+        CheckConstraint("num_nonnulls(run_id, workflow_run_id) = 1", name="origin"),
         CheckConstraint("status in ('pending','approved','rejected','expired')", name="status"),
         Index(None, "org_id", "status"),
     )
-    run_id: Mapped[int] = mapped_column(index=True)
+    run_id: Mapped[int | None] = mapped_column(index=True)
+    workflow_run_id: Mapped[int | None] = mapped_column(index=True)
+    # The agent, or the workflow step, that asked.
     agent: Mapped[str] = mapped_column(String(40))
     action: Mapped[str] = mapped_column(String(40))
     # Exactly what will be executed. Shown in full to the person deciding.
@@ -489,4 +495,137 @@ class ModelVersion(OrgRow):
     evaluation: Mapped[dict[str, Any]] = mapped_column(JSONB)
     data_through: Mapped[date]
     trained_by: Mapped[str] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Workflow(OrgRow):
+    __tablename__ = "workflows"
+    __table_args__ = (
+        UniqueConstraint("org_id", "id"),
+        same_org_fk("owner_id", "users"),
+        CheckConstraint("minutes_saved between 1 and 10000", name="minutes_saved"),
+    )
+    name: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str] = mapped_column(Text)
+    graph: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    version: Mapped[int] = mapped_column(default=1)
+    template: Mapped[str | None] = mapped_column(String(40))
+    # Whether its schedule, webhook or import trigger starts it. Anyone allowed can run it by hand.
+    enabled: Mapped[bool] = mapped_column(default=False)
+    archived: Mapped[bool] = mapped_column(default=False)
+    # Who saved it last. Automatic runs get this person's current role, and never more.
+    owner_id: Mapped[int]
+    next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    webhook_secret: Mapped[str | None] = mapped_column(Text)  # encrypted
+    # The team's own estimate of the manual work one run replaces. NULL until someone enters it.
+    minutes_saved: Mapped[int | None]
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class WorkflowRun(OrgRow):
+    __tablename__ = "workflow_runs"
+    __table_args__ = (
+        UniqueConstraint("org_id", "id"),
+        # The same event, schedule slot or click can only ever start one run.
+        UniqueConstraint("org_id", "workflow_id", "idempotency_key"),
+        same_org_fk("workflow_id", "workflows", cascade=True),
+        CheckConstraint(
+            "status in ('queued','running','waiting','completed','failed','cancelled')",
+            name="status",
+        ),
+        Index(None, "org_id", "created_at"),
+    )
+    workflow_id: Mapped[int]
+    # The steps as they were when the run started, so later edits can't change it midway.
+    graph: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    version: Mapped[int]
+    trigger: Mapped[str] = mapped_column(String(20))
+    idempotency_key: Mapped[str] = mapped_column(String(200))
+    input: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    status: Mapped[str] = mapped_column(String(20), default="queued")
+    cancel_requested: Mapped[bool] = mapped_column(default=False)
+    owner_key: Mapped[str] = mapped_column(String(60))
+    requested_by: Mapped[str] = mapped_column(String(200))
+    access_role: Mapped[str] = mapped_column(String(20))
+    mode: Mapped[str] = mapped_column(String(20))
+    minutes_saved: Mapped[int | None]
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class WorkflowStep(OrgRow):
+    """What one step of a run did. A finished step is never done again."""
+
+    __tablename__ = "workflow_steps"
+    __table_args__ = (
+        UniqueConstraint("org_id", "run_id", "node"),
+        same_org_fk("run_id", "workflow_runs", cascade=True),
+        CheckConstraint(
+            "status in ('running','waiting','completed','failed','skipped')", name="status"
+        ),
+    )
+    run_id: Mapped[int]
+    node: Mapped[str] = mapped_column(String(40))
+    status: Mapped[str] = mapped_column(String(20))
+    # The way out it took: next, yes, no or error.
+    branch: Mapped[str | None] = mapped_column(String(10))
+    attempts: Mapped[int] = mapped_column(default=1)
+    # JSON and not JSONB, which would put the columns of every row in a new order.
+    output: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    error: Mapped[str | None] = mapped_column(Text)
+    model: Mapped[str | None] = mapped_column(String(120))
+    input_tokens: Mapped[int] = mapped_column(default=0)
+    output_tokens: Mapped[int] = mapped_column(default=0)
+    cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Notification(OrgRow):
+    __tablename__ = "notifications"
+    __table_args__ = (
+        same_org_fk("workflow_run_id", "workflow_runs", cascade=True),
+        Index(None, "org_id", "created_at"),
+    )
+    # People who may not see the run don't see its notifications either.
+    workflow_run_id: Mapped[int] = mapped_column(index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    text: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Connection(OrgRow):
+    """An outside service. Only a successful test call can set the status to connected."""
+
+    __tablename__ = "connections"
+    __table_args__ = (
+        UniqueConstraint("org_id", "provider"),
+        CheckConstraint("status in ('connected','failed')", name="status"),
+        CheckConstraint("status <> 'connected' or account is not null", name="account"),
+    )
+    provider: Mapped[str] = mapped_column(String(40))
+    status: Mapped[str] = mapped_column(String(20))
+    settings: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    secret: Mapped[str] = mapped_column(Text)  # encrypted
+    # What the service itself said it is, such as an email address or a store name.
+    account: Mapped[str | None] = mapped_column(String(300))
+    error: Mapped[str | None] = mapped_column(Text)
+    connected_by: Mapped[str] = mapped_column(String(200))
+    tested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class DataImport(OrgRow):
+    __tablename__ = "data_imports"
+    kind: Mapped[str] = mapped_column(String(20))
+    filename: Mapped[str] = mapped_column(String(255))
+    content_hash: Mapped[str] = mapped_column(String(64))
+    added: Mapped[int]
+    updated: Mapped[int]
+    unchanged: Mapped[int]
+    imported_by: Mapped[str] = mapped_column(String(200))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

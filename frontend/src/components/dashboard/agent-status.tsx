@@ -35,7 +35,7 @@ export function AgentStatus() {
       <div className="flex flex-wrap gap-x-8 gap-y-2 border-t px-5 py-4 text-sm">
         <Link href="/workforce" className="text-primary-text hover:underline">
           {paused
-            ? "All agents are stopped"
+            ? "Automation is stopped"
             : working
               ? `${plural(working, "agent")} working`
               : `${enabled} of ${agents.length} agents ready`}

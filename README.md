@@ -1,8 +1,8 @@
 # NEXUS AI
 
-Business intelligence that shows its work. NEXUS AI computes company performance from stored records and lets you open any headline number to see its formula, inputs and source tables. Its assistant and nine agents work from the same calculations and from your documents, and cite both. Agents can only propose actions; a person approves each one. Predictive models and a scenario simulator show how they were tested and what they assume. Workflow automation comes in the next phase.
+Business intelligence that shows its work. NEXUS AI computes company performance from stored records and lets you open any headline number to see its formula, inputs and source tables. Its assistant and nine agents work from the same calculations and from your documents, and cite both. Predictive models and a scenario simulator show how they were tested and what they assume. Workflows automate regular work on a drag-and-drop canvas. Agents and workflows can only propose actions; a person approves each one.
 
-**Status: phase 4 of 6.** Everything except Workflow Studio, Integrations and AI Observatory works. Unbuilt modules say so on screen. **The live AI mode has only been tested against simulated provider replies so far**, not against a real model. [PROJECT_STATUS.md](PROJECT_STATUS.md) has the exact state.
+**Status: phase 5 of 6.** Everything except AI Observatory is built. **Two things have only been tested against simulated replies so far:** the live AI mode, and the connections to Gmail, Google Sheets, Google Analytics, Shopify, HubSpot, Slack and Stripe. No real model or account has been used. [PROJECT_STATUS.md](PROJECT_STATUS.md) has the exact state.
 
 ![Command Center](docs/command-center.png)
 
@@ -15,8 +15,11 @@ Business intelligence that shows its work. NEXUS AI computes company performance
 - **Alerts:** fixed rules find loss-making channels, falling categories, faulty products, slow delivery and low stock. Each alert shows its evidence and rule.
 - **Assistant:** labels every statement as a fact, calculation, assumption or recommendation, with sources you can open. Code outside the model checks each cited figure against its source and marks the ones that don't match as "Not verified". Without a model it falls back to metric lookups and word-for-word quotes, and says so.
 - **AI Workforce:** an Executive agent splits an objective between six specialists that work in parallel. Quality Assurance reviews their findings and Governance reviews any action they propose. The network is drawn from recorded events, and you can step through a finished run. Without a model, the agents follow fixed lookups and rules, and say so.
-- **Agent limits:** each agent has its own tools, retries, token budget and off switch, enforced in code. An administrator can stop them all at once.
-- **Approval Center:** proposed actions wait for an administrator and expire after 72 hours. Approving can add an entry to the decision log. Emails can be approved but **aren't sent**, because no email service is connected.
+- **Agent limits:** each agent has its own tools, retries, token budget and off switch, enforced in code. An administrator can stop all agents and workflows at once.
+- **Workflow Studio:** build a workflow from triggers, data, transformations, conditions, AI steps, approvals, actions and notifications. Run it by hand, on a schedule, from a signed webhook or after an import. Failed steps try again or take their own path, and every run keeps what each step did.
+- **Six working examples:** new lead outreach, weekly executive report, customer churn investigation, campaign performance review, revenue decline investigation and customer feedback sorting.
+- **Approval Center:** everything that would leave NEXUS waits here, with the exact text, recipients and account. Requests expire, and an approved action is carried out at most once.
+- **Integrations:** import leads, expenses and stock counts from CSV, with every row checked first. Eight services can be connected, and each counts as connected only after a successful test call. Keys are stored encrypted. Until a service is connected, **nothing is sent to it**.
 - **Marketing Intelligence:** results and budget pace for each campaign, and an estimate of what each channel's next ad dollar would return, with its uncertainty.
 - **Sales Intelligence:** scores open leads and finds customers likely to stay away, with the main reasons for each prediction. Groups customers by how they buy.
 - **Model testing:** every model is tested on later records it never saw, next to simple rules. A new version is used only if it clearly beats the rule. Analysts can retrain, and all versions are kept.
@@ -30,6 +33,7 @@ Business intelligence that shows its work. NEXUS AI computes company performance
 ![Simulation Lab](docs/simulation-lab.png)
 ![Sales Intelligence](docs/sales-intelligence.png)
 ![AI Workforce](docs/ai-workforce.png)
+![Workflow Studio](docs/workflow-studio.png)
 
 All demo data is synthetic. Apex Performance Supply is a fictional company, and [docs/DATASET.md](docs/DATASET.md) explains how its history is generated.
 
@@ -72,6 +76,20 @@ Sign in as the owner to use it. Demo visitors never reach the model, so a public
 
 One agent run makes many model calls, so it costs more than one assistant question. The AI Workforce page shows tokens and cost per agent, and you can lower each agent's token budget there.
 
+## Connect services
+
+Sign in as the owner and open **Integrations**. Each service says what it needs. Three need a setting in `.env` first:
+
+| Service | Settings |
+| --- | --- |
+| Gmail, Google Sheets, Google Analytics | `NEXUS_GOOGLE_CLIENT_ID` and `NEXUS_GOOGLE_CLIENT_SECRET` of an OAuth client of type "Web application", with `http://localhost:3000/api/v1/integrations/oauth/callback` as its redirect address |
+| Outgoing webhooks | `NEXUS_WEBHOOK_HOSTS`, the exact host names that may be called, such as `["hooks.example.com"]` |
+
+Redis is optional. With `NEXUS_REDIS_URL` set, request limits survive a restart. Run a single API process either way, because agents and workflows run inside it.
+
+Setup writes `NEXUS_ENCRYPTION_KEY` to `.env`. Keep it: without it, stored keys can't be read and every service must be connected again.
+
+![Integrations](docs/integrations.png)
 ![Assistant](docs/assistant.png)
 ![Approval Center](docs/approval-center.png)
 ![Knowledge Base](docs/knowledge-base.png)
@@ -93,11 +111,11 @@ Metric tests recompute each expected value separately in pandas from the generat
 | --- | --- |
 | Web | Next.js App Router, TypeScript, Tailwind CSS, shadcn-style components on Radix, TanStack Query, Recharts, React Flow, Framer Motion |
 | API | FastAPI, Pydantic, SQLAlchemy, Alembic, structlog |
-| Data and models | PostgreSQL with pgvector, NumPy, pandas, scikit-learn |
+| Data and models | PostgreSQL with pgvector, optional Redis, NumPy, pandas, scikit-learn |
 | AI | LangGraph, Anthropic and OpenAI SDKs behind one interface, all-MiniLM-L6-v2 embeddings on ONNX Runtime |
 | Checks | Pytest, Playwright, Ruff, mypy, ESLint, GitHub Actions |
 
-Redis joins in phase 5. XGBoost was tried and left out: it was no better than scikit-learn on this data, and it needs an extra system library on a Mac.
+XGBoost was tried and left out: it was no better than scikit-learn on this data, and it needs an extra system library on a Mac.
 
 ## Documentation
 
@@ -117,7 +135,8 @@ Redis joins in phase 5. XGBoost was tried and left out: it was no better than sc
 | `role "..." does not exist` | `createuser -s "$(whoami)"`, or put a username in `NEXUS_DATABASE_URL` in `.env`. |
 | The page says the API is not responding | Check the `dev.sh` output. The API needs port 8000 free: `lsof -i :8000`. |
 | "Demo mode is off" | Set `NEXUS_DEMO_MODE=true` in `.env` and restart. |
-| Demo data looks wrong | `cd backend && uv run python -m app.seed.load --reset`. This deletes and rebuilds the demo company, including its decisions, uploaded documents, conversations, agent runs and trained models. |
+| Demo data looks wrong | `cd backend && uv run python -m app.seed.load --reset`. This deletes and rebuilds the demo company, including its decisions, uploaded documents, conversations, agent runs, workflows, connections and trained models. |
 | "This model has not been trained yet" | Sign in as the owner and press **Train** on the model's card, or run `scripts/setup.sh` again. |
 | "Pages can only come from: ..." | Add the exact host name to `NEXUS_RESEARCH_HOSTS` in `.env` and restart. |
+| "Saving service keys is turned off" | Run `scripts/setup.sh` again. It adds the key if it is missing. |
 | Signed out after changing `.env` | A new `NEXUS_JWT_SECRET` ends every session. Sign in again. |

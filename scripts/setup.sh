@@ -29,6 +29,11 @@ ENV
   )
   echo "Created .env with generated secrets."
 fi
+# Encrypts the keys of connected services. Never replaced, because what it locked would be lost.
+if ! grep -q '^NEXUS_ENCRYPTION_KEY=.' .env; then
+  printf '\nNEXUS_ENCRYPTION_KEY=%s\n' "$(openssl rand -hex 32)" >>.env
+  echo "Added an encryption key to .env."
+fi
 
 url="${NEXUS_DATABASE_URL:-$(sed -n 's/^NEXUS_DATABASE_URL=//p' .env)}"
 url="${url/+psycopg/}"

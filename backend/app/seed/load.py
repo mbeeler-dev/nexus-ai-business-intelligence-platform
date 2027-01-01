@@ -14,6 +14,7 @@ from app.security import hash_password
 from app.seed.generate import generate
 from app.services.knowledge import Duplicate, add_document
 from app.services.predictions import train_missing
+from app.workflows.templates import install
 
 SLUG = "apex-performance-supply"
 DEMO_EMAIL = "demo@apex.example"
@@ -75,8 +76,14 @@ def load(db: Session, *, reset: bool = False) -> bool:
     if existing:
         # Children first: the same-organization keys do not cascade.
         tables: list[type[m.OrgRow]] = [
+            m.Notification,
+            m.WorkflowStep,
             m.ModelVersion,
             m.Approval,
+            m.WorkflowRun,
+            m.Workflow,
+            m.Connection,
+            m.DataImport,
             m.RunEvent,
             m.AgentTask,
             m.Run,
@@ -166,6 +173,12 @@ def main() -> None:
             print("Demo company already loaded. Use --reset to rebuild it.")
         print(f"Added {load_documents(db)} sample documents.")
         org_id = db.scalars(select(m.Organization.id).where(m.Organization.slug == SLUG)).one()
+        owner = db.scalars(
+            select(m.User.id).where(m.User.org_id == org_id, m.User.role == m.Role.OWNER)
+        ).first()
+        if owner is not None:
+            print(f"Added {install(db, org_id, owner)} example workflows.")
+            db.commit()
         print(f"Trained {train_missing(db, org_id)} predictive models.")
 
 

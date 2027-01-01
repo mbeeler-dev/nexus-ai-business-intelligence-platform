@@ -85,7 +85,7 @@ test("the demo is read-only and unbuilt modules say so", async ({ page }) => {
   await openDemo(page);
   await expect(page.getByRole("heading", { name: "Recent decisions" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Log", exact: true })).toHaveCount(0);
-  await page.getByRole("link", { name: /Workflow Studio/ }).click();
+  await page.getByRole("link", { name: /AI Observatory/ }).click();
   await expect(page.getByText("This module is not built yet.")).toBeVisible();
 });
 

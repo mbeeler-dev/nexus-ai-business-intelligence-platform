@@ -37,6 +37,11 @@ _SUSPICIOUS = re.compile(
 )
 
 
+def reads_like_instructions(text: str) -> bool:
+    """Whether a text seems written to steer an AI. Such text is never given to a model."""
+    return bool(_SUSPICIOUS.search(text))
+
+
 class UnreadableFile(Exception):
     """The file can't be turned into text. The message is shown to the person uploading."""
 
@@ -259,7 +264,7 @@ def _passage(units: list[Unit]) -> Passage:
         rows = f"row {first.row}" if first.row == last.row else f"rows {first.row}–{last.row}"
         location += f", {rows}"
     text = "\n".join(unit.text for unit in units)
-    return Passage(location, text, bool(_SUSPICIOUS.search(text)))
+    return Passage(location, text, reads_like_instructions(text))
 
 
 def _pack(units: Iterator[Unit]) -> Iterator[Passage]:

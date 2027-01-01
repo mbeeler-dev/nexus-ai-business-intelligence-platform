@@ -1,6 +1,6 @@
 # Architecture
 
-## Phases 1 to 4, as built
+## Phases 1 to 5, as built
 
 ```mermaid
 flowchart LR
@@ -18,6 +18,16 @@ flowchart LR
     R --> W[Agent runs]
     R --> AP[approvals]
     R --> PR[predictions]
+    R --> WF[Workflow engine]
+    R --> IN[Integrations and imports]
+    CK[Clock, every 20 seconds] --> WF
+    WF -->|asks| AP
+    WF --> W
+    WF --> T2[Data sources]
+    WF -->|approved only| IN
+    T2 --> M
+    T2 --> PR
+    T2 --> IN
     R --> X[marketing, anomalies, simulation]
     C --> T[Read-only tools]
     W --> T
@@ -37,6 +47,9 @@ flowchart LR
   end
   C <-->|only if configured| L[Claude, OpenAI-compatible or Ollama]
   W <-->|only if configured| L
+  IN <-->|only if connected| SV[Gmail, Sheets, Analytics, Shopify, HubSpot, Slack, Stripe, webhooks]
+  IN --> P
+  WF -->|every step| P
   K --> E[Local embedding model]
   K --> P
   M --> P[(PostgreSQL and pgvector)]
@@ -50,10 +63,13 @@ flowchart LR
 | `backend/app/schemas.py` | API contracts, mirrored in `frontend/src/lib/types.ts`. |
 | `backend/app/services/` | Calculations. No HTTP code. |
 | `backend/app/ai/` | Provider adapters, tools, answer checks, the assistant loop, agent definitions and the agent graph. |
+| `backend/app/workflows/` | Workflow rules, data sources, steps, engine and templates. |
+| `backend/app/integrations/` | Encryption, one class per service, connecting and testing. |
 | `backend/app/api/` | Routes: check access, call a service. |
 | `backend/app/seed/` | Data generator and loader. |
 | `frontend/src/components/dashboard/` | Command Center. |
 | `frontend/src/components/workforce/` | Agent network, reports and agent settings. |
+| `frontend/src/components/workflows/` | Canvas, step settings and run history. |
 | `frontend/src/components/models/` | Test results, reasons and versions of a model. |
 | `frontend/src/components/ui/` | Design system. |
 
@@ -111,7 +127,25 @@ flowchart LR
 
 **Research pages come from a list of sites.** An analyst adds an address, and the API fetches it only over HTTPS from an exact host on the list, checking every redirect. Agents search the saved copies and never open addresses themselves, so a page can't send them somewhere else.
 
-**Runs use threads in the API process.** Two run at once and the rest wait. A restart marks unfinished runs as failed. Running several API processes needs a shared queue, planned with Redis in phase 5.
+**Runs use threads in the API process.** Two run at once and the rest wait. A restart marks unfinished runs as failed. Workflow runs work differently, as described next.
+
+**PostgreSQL is the workflow queue.** Each run and step is a row. A worker claims a run by changing its status, so only one can take it, and after a restart a run continues from its last finished step. Redis is not needed for this. It is optional and only keeps the request limits. Run one API process: a second one would pick up the first one's unfinished runs when it starts. Leases that expire would lift that.
+
+**A workflow's shape is checked before it can run.** Code rejects loops, unreachable steps and unknown settings. An action is refused unless the "yes" path of an approval is the only way into it, so no drawing can skip the person. Saving a change keeps the earlier version in its runs.
+
+**A run starts once per key.** A schedule uses its planned time, a webhook its sender's key, and the button a random one. A repeated request returns the first run.
+
+**An action is never repeated on doubt.** Each delivery is saved as "sending" before the call. If the answer is lost, it is marked "unclear", never sent again, and a person is told to check. This can leave a message unsent, but never sends one twice.
+
+**The approval holds the final text.** Recipients, text, rows and the connected account are fixed when the request is made. If the account or its settings change before sending, the action is refused.
+
+**Connected means tested.** A service is saved only after a real call with the key succeeds, and a failed later test changes its status. Keys are encrypted with a key from `.env` and never returned by the API. Google sign-in uses OAuth with a one-time state and PKCE, and asks only for the access each service needs.
+
+**Outside data stays data.** Rows from services, webhooks and files that read like instructions are held back from a model. Outgoing webhooks go only to hosts on the server's list. Incoming ones need a signature and a recent timestamp.
+
+**One bad row stops a CSV file.** The preview lists every problem with its line, and nothing is saved until the whole file is right.
+
+**Saved time is the team's own estimate.** It is the minutes a person entered for a workflow times its finished runs. Without an entry, the Command Center shows none.
 
 ## Phase plan
 
@@ -121,7 +155,7 @@ flowchart LR
 | 2. Assistant and knowledge (done) | Claude, OpenAI-compatible and Ollama providers, document upload, search with citations | Models call the phase 1 services as tools. Documents are untrusted data. |
 | 3. Workforce (done) | Nine agents in LangGraph, live network view, approvals, Market Research | Tool limits are enforced in code outside the model. |
 | 4. Prediction and simulation (done) | Churn, lead scoring, segments, anomalies, Monte Carlo, plus Marketing, Sales and Financial Intelligence | Time-based validation against baselines, with versioned models. |
-| 5. Automation | Workflow builder, scheduling, connectors | Idempotent steps. External actions need an approval record. Adds Redis. |
+| 5. Automation (done) | Workflow builder, scheduling, connectors, CSV import | Steps that run once. External actions need an approval record. |
 | 6. Trust and release | AI Observatory, regression set, hardening, deployment | Unmeasurable quality gets a label, not a percentage. |
 
 ```mermaid
@@ -138,4 +172,4 @@ flowchart TB
   L --> OB[AI Observatory]
 ```
 
-The second diagram is the target for phase 6. Everything exists today except integrations and the AI Observatory.
+The second diagram is the target for phase 6. Everything exists today except the AI Observatory.
